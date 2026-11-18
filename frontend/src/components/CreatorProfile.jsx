@@ -21,6 +21,7 @@ import {
 import toast from "react-hot-toast";
 import ModelCard from "./ModelCard";
 import Missions from "./Missions";
+import { isTokenHidden } from "../utils/moderation";
 
 /**
  * Genera una paleta de colores determinista a partir de la dirección de la wallet del creador
@@ -91,6 +92,7 @@ export default function CreatorProfile({
     const target = String(creatorAddress).trim().toLowerCase();
 
     return models.filter((model) => {
+      if (isTokenHidden(model.tokenId ?? model.id)) return false;
       const addr = String(model.creatorAddress || "").trim().toLowerCase();
       const author = String(model.author || "").trim().toLowerCase();
       return (

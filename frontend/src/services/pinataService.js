@@ -14,8 +14,137 @@ import {
 const PINATA_FILE_ENDPOINT = "https://api.pinata.cloud/pinning/pinFileToIPFS";
 const PINATA_JSON_ENDPOINT = "https://api.pinata.cloud/pinning/pinJSONToIPFS";
 
-const DEFAULT_GATEWAY =
-  import.meta.env.VITE_PINATA_GATEWAY || "https://gateway.pinata.cloud/ipfs/";
+const RAW_GATEWAY =
+  import.meta.env.VITE_PINATA_GATEWAY || "https://gateway.pinata.cloud";
+
+/**
+ * Normaliza el gateway de Pinata/IPFS:
+ * - Limpia barras finales repetidas para evitar `//ipfs/`.
+ * - Garantiza que siempre termine exactamente en `/ipfs/`.
+ */
+export function getNormalizedGatewayBase(customGateway = RAW_GATEWAY) {
+  const raw = String(customGateway || "https://gateway.pinata.cloud").trim();
+  const withoutTrailingSlashes = raw.replace(/\/+$/, "");
+  const withoutIpfsSuffix = withoutTrailingSlashes.replace(/\/ipfs$/i, "");
+  return `${withoutIpfsSuffix}/ipfs/`;
+}
+
+/**
+ * Extrae el CID limpio (y subruta si existe) a partir de una URI ipfs://, URL de gateway o CID puro.
+ */
+export function extractIpfsCidPath(uriOrCid) {
+  if (!uriOrCid || typeof uriOrCid !== "string") return "";
+  const trimmed = uriOrCid.trim();
+  if (!trimmed || trimmed.startsWith("blob:") || trimmed.startsWith("data:")) {
+    return "";
+  }
+
+  if (trimmed.toLowerCase().startsWith("ipfs://")) {
+    return trimmed
+      .replace(/^ipfs:\/\/+/i, "")
+      .replace(/^ipfs\/+/i, "")
+      .replace(/^\/+/, "");
+  }
+
+  if (trimmed.toLowerCase().startsWith("/ipfs/")) {
+    return trimmed.replace(/^\/ipfs\/+/i, "");
+  }
+
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    try {
+      const urlObj = new URL(trimmed);
+      const cleanPath = urlObj.pathname.replace(/\/+/g, "/");
+      if (cleanPath.toLowerCase().startsWith("/ipfs/")) {
+        return cleanPath.replace(/^\/ipfs\/+/i, "");
+      }
+      const rootCandidate = cleanPath.replace(/^\/+/, "");
+      if (
+        /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|baf[a-z0-9]{40,})/i.test(rootCandidate)
+      ) {
+        return rootCandidate;
+      }
+    } catch {
+      return "";
+    }
+    return "";
+  }
+
+  return trimmed.replace(/^\/+/, "").replace(/^ipfs\/+/i, "");
+}
+
+/**
+ * Convierte cualquier `ipfs://CID`, CID puro o URL de gateway en una URL HTTPS válida:
+ * - Limpia barras repetidas en `VITE_PINATA_GATEWAY` (evita `//ipfs/`).
+ * - Convierte `ipfs://CID` o CID puro en `https://<gateway>/ipfs/<CID>`.
+ * - Repara URLs de gateways Pinata a las que les faltaba `/ipfs/` antes del CID.
+ * - Deja intactas las URLs `https://` externas válidas y los `data:` URIs.
+ * - Descarta URLs temporales `blob:` para evitar imágenes rotas al cambiar de vista.
+ */
+export function resolveIpfsUrl(uriOrCid) {
+  if (!uriOrCid || typeof uriOrCid !== "string") return "";
+  const trimmed = uriOrCid.trim();
+  if (!trimmed) return "";
+
+  // Descartar URLs temporales blob: que expiran al desmontar el formulario
+  if (trimmed.startsWith("blob:")) {
+    return "";
+  }
+
+  // Dejar intactos data URIs (ej. SVGs de respaldo)
+  if (trimmed.startsWith("data:")) {
+    return trimmed;
+  }
+
+  const gatewayBase = getNormalizedGatewayBase();
+
+  // 1. Esquema ipfs://
+  if (trimmed.toLowerCase().startsWith("ipfs://")) {
+    const cidPath = extractIpfsCidPath(trimmed);
+    return cidPath ? `${gatewayBase}${cidPath}` : "";
+  }
+
+  // 2. Ruta relativa /ipfs/<CID>
+  if (trimmed.toLowerCase().startsWith("/ipfs/")) {
+    const cidPath = trimmed.replace(/^\/ipfs\/+/i, "");
+    return cidPath ? `${gatewayBase}${cidPath}` : "";
+  }
+
+  // 3. URLs http:// o https://
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    try {
+      const urlObj = new URL(trimmed);
+      // Limpiar barras repetidas en el pathname (ej. //ipfs/CID -> /ipfs/CID)
+      const cleanPath = urlObj.pathname.replace(/\/+/g, "/");
+      const rootCandidate = cleanPath.replace(/^\/+/, "");
+
+      // Si es una URL de gateway con un CID en la raíz sin /ipfs/, normalizar a /ipfs/<CID>
+      if (
+        !cleanPath.toLowerCase().startsWith("/ipfs/") &&
+        /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|baf[a-z0-9]{40,})/i.test(rootCandidate)
+      ) {
+        return `${urlObj.origin}/ipfs/${rootCandidate}${urlObj.search}${urlObj.hash}`;
+      }
+
+      return `${urlObj.origin}${cleanPath}${urlObj.search}${urlObj.hash}`;
+    } catch {
+      return trimmed;
+    }
+  }
+
+  // 4. CID puro (ej. "bafkrei..." o "Qm...")
+  const cleanCid = trimmed.replace(/^\/+/, "").replace(/^ipfs\/+/i, "");
+  return `${gatewayBase}${cleanCid}`;
+}
+
+/**
+ * Devuelve una URL de gateway IPFS público secundario de respaldo (ipfs.io)
+ * en caso de que el gateway primario tarde o falle al cargar una imagen.
+ */
+export function getFallbackIpfsGatewayUrl(uriOrCid) {
+  const cidPath = extractIpfsCidPath(uriOrCid);
+  if (!cidPath) return "";
+  return `https://ipfs.io/ipfs/${cidPath}`;
+}
 
 let cachedPinataToken = null;
 let tokenExpiresAt = 0;
@@ -23,27 +152,26 @@ let tokenExpiresAt = 0;
 /**
  * Obtiene un token seguro para operar con Pinata IPFS.
  * 1. Intenta solicitar una Scoped Key temporal / token a la Vercel Serverless Function `/api/pinata-token`.
- *    Esto garantiza que la clave maestra de Pinata nunca se filtre en el bundle público de producción.
- * 2. Si la función no responde (ej. en desarrollo local offline o sin Vercel dev server),
- *    utiliza de forma transparente el fallback de `VITE_PINATA_JWT` configurado en `.env` local.
+ * 2. Si la función no responde (ej. en desarrollo local con `vite dev`),
+ *    utiliza el fallback de `VITE_PINATA_JWT` configurado en `.env` local.
  */
 export async function getOrFetchPinataToken() {
   if (cachedPinataToken && Date.now() < tokenExpiresAt) {
     return cachedPinataToken;
   }
 
-  // 1. Intentar llamar al backend serverless de Vercel
+  // 1. Intentar llamar al backend serverless de Vercel (/api/pinata-token)
   try {
     const res = await fetch("/api/pinata-token", {
       method: "GET",
       headers: { "Content-Type": "application/json" },
     });
 
-    if (res.ok) {
+    const contentType = res.headers.get("content-type") || "";
+    if (res.ok && contentType.includes("application/json")) {
       const data = await res.json();
-      if (data.token) {
+      if (data.token && typeof data.token === "string") {
         cachedPinataToken = data.token.trim();
-        // Guardar en caché por 5 minutos
         tokenExpiresAt = Date.now() + 5 * 60 * 1000;
         return cachedPinataToken;
       }
@@ -109,27 +237,6 @@ export function validatePhotoFile(file) {
 }
 
 /**
- * Convierte un CID o URI ipfs:// en una URL HTTP accesible
- */
-export function resolveIpfsUrl(uriOrCid) {
-  if (!uriOrCid) return "";
-  if (uriOrCid.startsWith("blob:") || uriOrCid.startsWith("data:")) {
-    return uriOrCid;
-  }
-  const gateway = DEFAULT_GATEWAY.endsWith("/")
-    ? DEFAULT_GATEWAY
-    : `${DEFAULT_GATEWAY}/`;
-
-  if (uriOrCid.startsWith("ipfs://")) {
-    return `${gateway}${uriOrCid.replace("ipfs://", "")}`;
-  }
-  if (uriOrCid.startsWith("http://") || uriOrCid.startsWith("https://")) {
-    return uriOrCid;
-  }
-  return `${gateway}${uriOrCid}`;
-}
-
-/**
  * Sube una foto real del producto impreso a Pinata IPFS con validación de seguridad.
  * @param {File} photoFile Archivo de imagen (.jpg, .png, .webp)
  * @param {string} title Título del diseño
@@ -173,6 +280,10 @@ export async function uploadPhotoToIPFS(photoFile, title = "") {
   const data = await response.json();
   const photoCid = data.IpfsHash;
 
+  if (!photoCid) {
+    throw new Error("Pinata no devolvió un CID válido para la foto subida.");
+  }
+
   return {
     photoCid,
     photoIpfsUri: `ipfs://${photoCid}`,
@@ -187,7 +298,6 @@ export async function uploadPhotoToIPFS(photoFile, title = "") {
  * @returns {Promise<{ modelCid: string, modelIpfsUri: string, modelGatewayUrl: string, format: string, originalFileName: string }>}
  */
 export async function uploadModelFileToIPFS(file, title = "") {
-  // 1. Inspección estricta de peso (<= 50 MB), magic bytes y estructura STL/3MF
   const format = await validate3DFileSecurity(file);
   const safeTitle = sanitizeTextInput(title);
   const jwt = await getOrFetchPinataToken();
@@ -243,6 +353,7 @@ export async function uploadModelFileToIPFS(file, title = "") {
 
 /**
  * Construye el objeto JSON de metadatos sanitizado y lo sube a Pinata IPFS.
+ * Solo persiste URIs y CIDs reales de IPFS (nunca URLs blob: ni objetos File locales).
  */
 export async function uploadMetadataJsonToIPFS({
   title,
@@ -253,7 +364,9 @@ export async function uploadMetadataJsonToIPFS({
   format = "STL",
   fileSize = 0,
   originalFileName = "",
+  photoCids = [],
   photoUris = [],
+  photoGatewayUrls = [],
   royaltyPercent = 5,
   printSettings = {},
 }) {
@@ -270,7 +383,18 @@ export async function uploadMetadataJsonToIPFS({
     );
   }
 
-  const primaryImage = photoUris.length > 0 ? photoUris[0] : "";
+  // Garantizar que ninguna URL blob: se filtre en los metadatos
+  const cleanPhotoUris = (photoUris || []).filter(
+    (u) => typeof u === "string" && !u.startsWith("blob:")
+  );
+  const cleanPhotoGatewayUrls = (
+    photoGatewayUrls && photoGatewayUrls.length > 0
+      ? photoGatewayUrls
+      : cleanPhotoUris.map((u) => resolveIpfsUrl(u))
+  ).filter((u) => typeof u === "string" && !u.startsWith("blob:") && u !== "");
+
+  const primaryImageUri = cleanPhotoUris[0] || "";
+  const primaryImageGateway = cleanPhotoGatewayUrls[0] || "";
   const royaltyBps = Math.round((parseFloat(royaltyPercent) || 5) * 100);
 
   const metadataObject = {
@@ -280,16 +404,20 @@ export async function uploadMetadataJsonToIPFS({
     description:
       safeDescription ||
       `Diseño 3D (${format}) registrado en BlockMaker sobre Soneium Minato.`,
-    image: primaryImage,
-    photos: photoUris,
+    image: primaryImageUri || primaryImageGateway,
+    imageGatewayUrl: primaryImageGateway,
+    photos: cleanPhotoUris,
+    photoCids: photoCids || [],
+    photoGatewayUrls: cleanPhotoGatewayUrls,
     modelCid: modelCid,
     modelUri: `ipfs://${modelCid}`,
+    modelGatewayUrl: resolveIpfsUrl(modelCid),
     animation_url: `ipfs://${modelCid}`,
     attributes: [
       { trait_type: "Author", value: safeAuthor },
       { trait_type: "Format", value: format },
       { trait_type: "Category", value: safeCategory },
-      { trait_type: "Real Photos", value: photoUris.length },
+      { trait_type: "Real Photos", value: cleanPhotoUris.length },
       { trait_type: "Platform", value: "BlockMaker Soneium" },
       { trait_type: "Royalty Bps", value: royaltyBps },
     ],
@@ -302,7 +430,9 @@ export async function uploadMetadataJsonToIPFS({
       originalFileName:
         originalFileName ||
         `${safeTitle.replace(/\s+/g, "_")}.${format.toLowerCase()}`,
-      photos: photoUris,
+      photos: cleanPhotoUris,
+      photoCids: photoCids || [],
+      photoGatewayUrls: cleanPhotoGatewayUrls,
       printSettings,
       createdAt: new Date().toISOString(),
     },
@@ -342,10 +472,12 @@ export async function uploadMetadataJsonToIPFS({
 
   const data = await response.json();
   const metadataCid = data.IpfsHash;
+  const ipfsUri = `ipfs://${metadataCid}`;
 
   return {
     metadataCid,
-    metadataIpfsUri: `ipfs://${metadataCid}`,
+    metadataUri: ipfsUri,
+    metadataIpfsUri: ipfsUri,
     metadataGatewayUrl: resolveIpfsUrl(metadataCid),
     metadata: metadataObject,
   };
@@ -355,8 +487,8 @@ export async function uploadMetadataJsonToIPFS({
  * Flujo Completo de Almacenamiento en IPFS:
  * 1. Valida de antemano el archivo 3D (peso <= 50MB, magic bytes ZIP/STL).
  * 2. Sube el archivo 3D a Pinata.
- * 3. Valida y sube las fotos reales del producto.
- * 4. Genera y sube los metadatos JSON compatibles con ERC-1155.
+ * 3. Valida y sube todas las fotos reales del producto a Pinata IPFS.
+ * 4. Genera y sube los metadatos JSON compatibles con ERC-1155 con los CIDs reales.
  */
 export async function uploadDesignToIPFS({
   file,
@@ -369,7 +501,6 @@ export async function uploadDesignToIPFS({
   printSettings = {},
   onStatusChange,
 }) {
-  // Validación estricta previa antes de consumir red o cuotas de Pinata
   await validate3DFileSecurity(file);
 
   if (onStatusChange) {
@@ -381,16 +512,18 @@ export async function uploadDesignToIPFS({
   // 1. Subir archivo 3D
   const modelResult = await uploadModelFileToIPFS(file, title);
 
-  // 2. Subir fotos reales del producto
+  // 2. Subir todas las fotos reales del producto a Pinata IPFS
   const uploadedPhotos = [];
-  if (photoFiles && photoFiles.length > 0) {
+  if (Array.isArray(photoFiles) && photoFiles.length > 0) {
     for (let i = 0; i < photoFiles.length; i++) {
+      const currentPhoto = photoFiles[i];
+      if (!currentPhoto) continue;
       if (onStatusChange) {
         onStatusChange(
           `Paso 2/3: Subiendo foto real ${i + 1} de ${photoFiles.length} a Pinata IPFS...`
         );
       }
-      const photoRes = await uploadPhotoToIPFS(photoFiles[i], title);
+      const photoRes = await uploadPhotoToIPFS(currentPhoto, title);
       uploadedPhotos.push(photoRes);
     }
   }
@@ -401,10 +534,11 @@ export async function uploadDesignToIPFS({
     );
   }
 
+  const photoCids = uploadedPhotos.map((p) => p.photoCid);
   const photoUris = uploadedPhotos.map((p) => p.photoIpfsUri);
   const photoGatewayUrls = uploadedPhotos.map((p) => p.photoGatewayUrl);
 
-  // 3. Subir metadatos JSON
+  // 3. Subir metadatos JSON con los CIDs y URLs reales de IPFS
   const metadataResult = await uploadMetadataJsonToIPFS({
     title,
     author,
@@ -414,7 +548,9 @@ export async function uploadDesignToIPFS({
     format: modelResult.format,
     fileSize: file.size || 0,
     originalFileName: file.name,
+    photoCids,
     photoUris,
+    photoGatewayUrls,
     royaltyPercent,
     printSettings,
   });
@@ -429,10 +565,11 @@ export async function uploadDesignToIPFS({
     modelCid: modelResult.modelCid,
     modelIpfsUri: modelResult.modelIpfsUri,
     modelGatewayUrl: modelResult.modelGatewayUrl,
-    photoCids: uploadedPhotos.map((p) => p.photoCid),
+    photoCids,
     photoUris,
     photoGatewayUrls,
     metadataCid: metadataResult.metadataCid,
+    metadataUri: metadataResult.metadataUri,
     metadataIpfsUri: metadataResult.metadataIpfsUri,
     metadataGatewayUrl: metadataResult.metadataGatewayUrl,
     format: modelResult.format,
@@ -448,7 +585,8 @@ export async function downloadPurchased3DFile(design) {
   }
 
   const targetUrl =
-    design.modelUrl || resolveIpfsUrl(design.modelCid || design.animation_url);
+    resolveIpfsUrl(design.modelCid || design.animation_url || design.modelUrl) ||
+    design.modelUrl;
 
   if (!targetUrl) {
     throw new Error("El diseño no contiene una URL o CID de modelo válido.");
@@ -480,13 +618,72 @@ export async function downloadPurchased3DFile(design) {
 }
 
 /**
- * Descarga y parsea el JSON de metadatos desde una URI IPFS o URL gateway
+ * Descarga, parsea y normaliza el JSON de metadatos desde una URI IPFS o URL gateway.
+ * Garantiza que `photoGatewayUrls`, `photos`, `image` y `modelGatewayUrl` estén resueltos con `resolveIpfsUrl`.
  */
 export async function fetchMetadataFromIPFS(uriOrCid) {
-  const url = resolveIpfsUrl(uriOrCid);
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Error al leer metadatos de IPFS (${response.status})`);
+  const primaryUrl = resolveIpfsUrl(uriOrCid);
+  if (!primaryUrl) {
+    throw new Error("URI de metadatos vacía o inválida.");
   }
-  return await response.json();
+
+  let response;
+  try {
+    response = await fetch(primaryUrl);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+  } catch (primaryErr) {
+    // Fallback automático al gateway público ipfs.io si el gateway primario falla
+    const fallbackUrl = getFallbackIpfsGatewayUrl(uriOrCid);
+    if (!fallbackUrl || fallbackUrl === primaryUrl) {
+      throw new Error(`Error al leer metadatos de IPFS (${primaryErr.message})`);
+    }
+    response = await fetch(fallbackUrl);
+    if (!response.ok) {
+      throw new Error(`Error al leer metadatos de IPFS (${response.status})`);
+    }
+  }
+
+  const raw = await response.json();
+
+  // Recolectar todas las fuentes posibles de fotos del JSON de metadatos
+  const rawPhotoSources =
+    (Array.isArray(raw.photoGatewayUrls) && raw.photoGatewayUrls.length > 0
+      ? raw.photoGatewayUrls
+      : null) ||
+    (Array.isArray(raw.photos) && raw.photos.length > 0 ? raw.photos : null) ||
+    (Array.isArray(raw.properties?.photoGatewayUrls) &&
+    raw.properties.photoGatewayUrls.length > 0
+      ? raw.properties.photoGatewayUrls
+      : null) ||
+    (Array.isArray(raw.properties?.photos) && raw.properties.photos.length > 0
+      ? raw.properties.photos
+      : null) ||
+    (Array.isArray(raw.photoCids) && raw.photoCids.length > 0
+      ? raw.photoCids
+      : null) ||
+    (raw.image ? [raw.image] : []);
+
+  const resolvedPhotos = rawPhotoSources
+    .map((item) => resolveIpfsUrl(item))
+    .filter(Boolean);
+
+  const resolvedModelCid =
+    raw.modelCid ||
+    raw.properties?.modelCid ||
+    extractIpfsCidPath(raw.modelUri || raw.animation_url || "");
+
+  const resolvedModelGatewayUrl = resolvedModelCid
+    ? resolveIpfsUrl(resolvedModelCid)
+    : resolveIpfsUrl(raw.modelGatewayUrl || raw.animation_url || "");
+
+  return {
+    ...raw,
+    modelCid: resolvedModelCid,
+    modelGatewayUrl: resolvedModelGatewayUrl,
+    image: resolvedPhotos[0] || resolveIpfsUrl(raw.image || ""),
+    photos: resolvedPhotos,
+    photoGatewayUrls: resolvedPhotos,
+  };
 }

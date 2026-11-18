@@ -45,6 +45,7 @@ import {
   recordModelDownload,
 } from "../services/questsTracker";
 import { getPresetStlUrl } from "../utils/stlGenerator";
+import { isTokenHidden } from "../utils/moderation";
 import { soneiumMinato } from "../config/wagmi";
 
 const MARKETPLACE_CATEGORIES = [
@@ -310,6 +311,7 @@ export default function MarketplaceView({
   }, [rawDesigns, address, publicClient, isContractDeployed, contractAddress]);
 
   // Array completo de modelos (models) combinando creaciones locales, contrato on-chain y destacados
+  // Excluye cualquier modelo cuyo tokenId figure en VITE_HIDDEN_TOKENS
   const models = useMemo(() => {
     const onChainCids = new Set(
       onChainItems.map((i) => i.modelCid).filter(Boolean)
@@ -318,14 +320,14 @@ export default function MarketplaceView({
       (l) => !l.modelCid || !onChainCids.has(l.modelCid)
     );
 
-    return [...filteredLocal, ...onChainItems, ...FEATURED_DESIGNS].map(
-      (d) => ({
+    return [...filteredLocal, ...onChainItems, ...FEATURED_DESIGNS]
+      .filter((d) => !isTokenHidden(d.tokenId ?? d.id))
+      .map((d) => ({
         ...d,
         isUnlocked: Boolean(
           d.ownedByCurrentUser || ownedTokenIds[String(d.tokenId)]
         ),
-      })
-    );
+      }));
   }, [localMintedDesigns, onChainItems, ownedTokenIds]);
 
   // Variable derivada filteredModels: filtra en tiempo real por searchQuery y selectedCategory
@@ -333,6 +335,11 @@ export default function MarketplaceView({
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
     return models.filter((model) => {
+      // 0. Filtro de moderación (VITE_HIDDEN_TOKENS)
+      if (isTokenHidden(model.tokenId ?? model.id)) {
+        return false;
+      }
+
       // 1. Filtro de sección "Mis Compras"
       if (onlyOwned && !model.isUnlocked) {
         return false;
@@ -856,10 +863,10 @@ export default function MarketplaceView({
                 <div className="space-y-3">
                   <div className="h-80 sm:h-96 rounded-2xl overflow-hidden bg-gray-950 flex items-center justify-center">
                     <img
-                      src={
+                      src={resolveIpfsUrl(
                         selectedDesign.photos[activePhotoIdx] ||
-                        selectedDesign.photos[0]
-                      }
+                          selectedDesign.photos[0]
+                      )}
                       alt={selectedDesign.title}
                       className="max-h-full max-w-full object-contain"
                     />
@@ -878,7 +885,7 @@ export default function MarketplaceView({
                           }`}
                         >
                           <img
-                            src={url}
+                            src={resolveIpfsUrl(url)}
                             alt=""
                             className="w-full h-full object-cover"
                           />

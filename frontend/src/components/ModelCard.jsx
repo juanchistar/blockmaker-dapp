@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAccount } from "wagmi";
@@ -9,7 +9,10 @@ import {
   Download,
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
-import { resolveIpfsUrl } from "../services/pinataService";
+import {
+  resolveIpfsUrl,
+  getFallbackIpfsGatewayUrl,
+} from "../services/pinataService";
 import { recordInspectedModel } from "../services/questsTracker";
 
 /**
@@ -51,7 +54,9 @@ export default function ModelCard({
   const { t } = useTranslation();
   const { address } = useAccount();
   const [is3DViewActive, setIs3DViewActive] = useState(false);
-  const [imgError, setImgError] = useState(false);
+  // 0 = gateway primario (Pinata), 1 = gateway IPFS público secundario (ipfs.io), 2 = SVG de respaldo
+  const [imgFallbackStage, setImgFallbackStage] = useState(0);
+  const [isImgLoaded, setIsImgLoaded] = useState(false);
 
   const modelId = design.id ?? design.tokenId;
   const detailPath = `/model/${modelId}`;
@@ -59,12 +64,48 @@ export default function ModelCard({
     design.creatorAddress || design.author || ""
   )}`;
 
-  const primaryPhotoUrl =
-    !imgError && design.photos && design.photos.length > 0
-      ? resolveIpfsUrl(design.photos[0])
-      : !imgError && design.image
-      ? resolveIpfsUrl(design.image)
-      : getFallbackCoverImage(design);
+  const rawPhotoCandidate =
+    (Array.isArray(design.photos) && design.photos.length > 0 && design.photos[0]) ||
+    (Array.isArray(design.photoGatewayUrls) &&
+      design.photoGatewayUrls.length > 0 &&
+      design.photoGatewayUrls[0]) ||
+    (Array.isArray(design.photoUris) &&
+      design.photoUris.length > 0 &&
+      design.photoUris[0]) ||
+    (Array.isArray(design.photoCids) &&
+      design.photoCids.length > 0 &&
+      design.photoCids[0]) ||
+    design.image ||
+    "";
+
+  const resolvedPrimaryUrl = resolveIpfsUrl(rawPhotoCandidate);
+  const resolvedSecondaryUrl = getFallbackIpfsGatewayUrl(rawPhotoCandidate);
+  const svgFallbackUrl = getFallbackCoverImage(design);
+
+  useEffect(() => {
+    setImgFallbackStage(0);
+    setIsImgLoaded(!resolvedPrimaryUrl);
+  }, [rawPhotoCandidate, resolvedPrimaryUrl]);
+
+  let primaryPhotoUrl = svgFallbackUrl;
+  if (imgFallbackStage === 0 && resolvedPrimaryUrl) {
+    primaryPhotoUrl = resolvedPrimaryUrl;
+  } else if (imgFallbackStage === 1 && resolvedSecondaryUrl) {
+    primaryPhotoUrl = resolvedSecondaryUrl;
+  }
+
+  const handleImageError = () => {
+    if (
+      imgFallbackStage === 0 &&
+      resolvedSecondaryUrl &&
+      resolvedSecondaryUrl !== resolvedPrimaryUrl
+    ) {
+      setImgFallbackStage(1);
+    } else {
+      setImgFallbackStage(2);
+      setIsImgLoaded(true);
+    }
+  };
 
   const fileSizeLabel = formatFileSizeBadge(design);
 
@@ -102,14 +143,20 @@ export default function ModelCard({
             <>
               <Link
                 to={detailPath}
-                className="block w-full h-full focus:outline-none"
+                className="block w-full h-full focus:outline-none relative"
                 title={t("card.viewDetailsOf", { title: design.title })}
               >
+                {!isImgLoaded && primaryPhotoUrl !== svgFallbackUrl && (
+                  <div className="absolute inset-0 bg-gray-900/80 animate-pulse flex items-center justify-center">
+                    <div className="w-6 h-6 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                  </div>
+                )}
                 <img
                   src={primaryPhotoUrl}
                   alt={design.title}
                   loading="lazy"
-                  onError={() => setImgError(true)}
+                  onLoad={() => setIsImgLoaded(true)}
+                  onError={handleImageError}
                   className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
                 />
               </Link>

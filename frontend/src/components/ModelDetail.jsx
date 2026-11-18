@@ -25,8 +25,10 @@ import {
 import {
   fetchMetadataFromIPFS,
   resolveIpfsUrl,
+  getFallbackIpfsGatewayUrl,
 } from "../services/pinataService";
 import { recordInspectedModel } from "../services/questsTracker";
+import { isTokenHidden } from "../utils/moderation";
 import { soneiumMinato } from "../config/wagmi";
 
 function formatFileSize(design) {
@@ -64,6 +66,8 @@ export default function ModelDetail({
 
   const [viewMode, setViewMode] = useState("3d"); // "3d" | "photos"
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [photoStageMap, setPhotoStageMap] = useState({}); // { [idx]: 0 (primary) | 1 (secondary ipfs.io) | 2 (failed) }
+  const [photoLoadedMap, setPhotoLoadedMap] = useState({});
   const [licenseAmount, setLicenseAmount] = useState(1);
   const [fetchedModel, setFetchedModel] = useState(null);
   const [isLoadingChain, setIsLoadingChain] = useState(false);
@@ -76,19 +80,29 @@ export default function ModelDetail({
 
   const model = catalogModel || fetchedModel;
 
-  // Registrar inspección 3D para la misión de Quests
+  // Reiniciar estado de fotos al cambiar de modelo
   useEffect(() => {
-    if (id) {
+    setActivePhotoIdx(0);
+    setPhotoStageMap({});
+    setPhotoLoadedMap({});
+  }, [id]);
+
+  const isModerated =
+    isTokenHidden(id) || (model && isTokenHidden(model.tokenId ?? model.id));
+
+  // Registrar inspección 3D para la misión de Quests (solo si no está moderado)
+  useEffect(() => {
+    if (id && !isModerated) {
       recordInspectedModel(id, address);
     }
-  }, [id, address]);
+  }, [id, address, isModerated]);
 
   // 2. Si no está en el estado local o para validar el saldo ERC-1155 en tiempo real desde la blockchain
   useEffect(() => {
     let isCancelled = false;
 
     async function verifyContractAndMetadata() {
-      if (!id || !publicClient || !isContractDeployed) return;
+      if (!id || isModerated || !publicClient || !isContractDeployed) return;
 
       const numericId = Number(id);
       if (Number.isNaN(numericId) || numericId <= 0) return;
@@ -165,7 +179,51 @@ export default function ModelDetail({
     return () => {
       isCancelled = true;
     };
-  }, [id, catalogModel, publicClient, isContractDeployed, contractAddress, address]);
+  }, [id, isModerated, catalogModel, publicClient, isContractDeployed, contractAddress, address]);
+
+  if (isModerated) {
+    return (
+      <div className="space-y-6">
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-gray-300 hover:text-white text-xs sm:text-sm font-medium transition shadow-md"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t("detail.backToMarket")}</span>
+        </button>
+
+        <div className="rounded-2xl bg-gray-900 border border-gray-800 p-10 sm:p-14 text-center space-y-5 shadow-xl max-w-2xl mx-auto">
+          <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center mx-auto text-rose-400">
+            <Flag className="w-7 h-7" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-lg sm:text-xl font-bold text-white">
+              Este modelo no está disponible o fue retirado del marketplace
+            </h2>
+            <p className="text-xs sm:text-sm text-gray-400 max-w-md mx-auto leading-relaxed">
+              {t("detail.moderatedHint", {
+                defaultValue:
+                  "El acceso a los archivos 3D y la compra de licencias para este diseño han sido deshabilitados.",
+              })}
+            </p>
+          </div>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-indigo-600/25 transition"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>
+                {t("detail.backToHome", { defaultValue: "Volver al inicio" })}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoadingChain && !model) {
     return (
@@ -205,7 +263,56 @@ export default function ModelDetail({
   const isOwned = Boolean(model.isUnlocked || hasErc1155Balance);
   const isThisBuying = isBuying && buyingTokenId === model.tokenId;
   const isThisDownloading = isDownloadingId === model.tokenId;
-  const hasPhotos = Array.isArray(model.photos) && model.photos.length > 0;
+
+  // Recolectar y resolver todas las fotos reales desde IPFS (descartando blob: expirados)
+  const rawPhotoSources =
+    (Array.isArray(model.photos) && model.photos.length > 0
+      ? model.photos
+      : null) ||
+    (Array.isArray(model.photoGatewayUrls) && model.photoGatewayUrls.length > 0
+      ? model.photoGatewayUrls
+      : null) ||
+    (Array.isArray(model.photoUris) && model.photoUris.length > 0
+      ? model.photoUris
+      : null) ||
+    (Array.isArray(model.photoCids) && model.photoCids.length > 0
+      ? model.photoCids
+      : null) ||
+    (model.image ? [model.image] : []);
+
+  const resolvedPhotos = rawPhotoSources
+    .map((item) => ({
+      raw: item,
+      primaryUrl: resolveIpfsUrl(item),
+      fallbackUrl: getFallbackIpfsGatewayUrl(item),
+    }))
+    .filter((entry) => Boolean(entry.primaryUrl));
+
+  const hasPhotos = resolvedPhotos.length > 0;
+  const safeActiveIdx =
+    activePhotoIdx < resolvedPhotos.length ? activePhotoIdx : 0;
+  const activePhotoEntry = resolvedPhotos[safeActiveIdx] || null;
+  const activeStage = photoStageMap[safeActiveIdx] || 0;
+  const isActiveLoaded = Boolean(photoLoadedMap[safeActiveIdx]);
+  const activeDisplayUrl =
+    activeStage === 1 && activePhotoEntry?.fallbackUrl
+      ? activePhotoEntry.fallbackUrl
+      : activePhotoEntry?.primaryUrl || "";
+
+  const handlePhotoError = (idx, entry) => {
+    const currentStage = photoStageMap[idx] || 0;
+    if (
+      currentStage === 0 &&
+      entry?.fallbackUrl &&
+      entry.fallbackUrl !== entry.primaryUrl
+    ) {
+      setPhotoStageMap((prev) => ({ ...prev, [idx]: 1 }));
+    } else {
+      setPhotoStageMap((prev) => ({ ...prev, [idx]: 2 }));
+      setPhotoLoadedMap((prev) => ({ ...prev, [idx]: true }));
+    }
+  };
+
   const fileSizeBadge = formatFileSize(model);
 
   const unitPrice = parseFloat(model.priceEth) || 0;
@@ -280,7 +387,9 @@ export default function ModelDetail({
                   }`}
                 >
                   <Camera className="w-4 h-4" />
-                  <span>{t("detail.realPhotos", { count: model.photos.length })}</span>
+                  <span>
+                    {t("detail.realPhotos", { count: resolvedPhotos.length })}
+                  </span>
                 </button>
               )}
             </div>
@@ -293,40 +402,115 @@ export default function ModelDetail({
 
           {viewMode === "photos" && hasPhotos ? (
             <div className="space-y-3">
-              <div className="h-[400px] sm:h-[500px] rounded-2xl overflow-hidden bg-gray-950 flex items-center justify-center">
-                <img
-                  src={model.photos[activePhotoIdx] || model.photos[0]}
-                  alt={model.title}
-                  className="max-h-full max-w-full object-contain"
-                />
+              <div className="relative h-[400px] sm:h-[500px] rounded-2xl overflow-hidden bg-gray-950 flex items-center justify-center">
+                {activeStage < 2 && activeDisplayUrl ? (
+                  <>
+                    {!isActiveLoaded && (
+                      <div className="absolute inset-0 bg-gray-950/80 flex flex-col items-center justify-center gap-2 z-10">
+                        <div className="w-8 h-8 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                        <span className="text-xs text-gray-400">
+                          Cargando imagen desde IPFS...
+                        </span>
+                      </div>
+                    )}
+                    <img
+                      key={`${safeActiveIdx}-${activeStage}-${activeDisplayUrl}`}
+                      src={activeDisplayUrl}
+                      alt={model.title}
+                      onLoad={() =>
+                        setPhotoLoadedMap((prev) => ({
+                          ...prev,
+                          [safeActiveIdx]: true,
+                        }))
+                      }
+                      onError={() =>
+                        handlePhotoError(safeActiveIdx, activePhotoEntry)
+                      }
+                      className="max-h-full max-w-full object-contain transition-opacity duration-300"
+                    />
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center justify-center p-8 text-center space-y-3 max-w-sm">
+                    <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+                      <Camera className="w-6 h-6" />
+                    </div>
+                    <h4 className="text-sm font-bold text-white">
+                      {model.title}
+                    </h4>
+                    <p className="text-xs text-gray-400 leading-relaxed">
+                      La imagen se está propagando en la red IPFS o el gateway tardó en responder.
+                    </p>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhotoStageMap((prev) => ({
+                            ...prev,
+                            [safeActiveIdx]: 0,
+                          }));
+                          setPhotoLoadedMap((prev) => ({
+                            ...prev,
+                            [safeActiveIdx]: false,
+                          }));
+                        }}
+                        className="px-3.5 py-1.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-semibold transition"
+                      >
+                        Reintentar carga
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("3d")}
+                        className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition flex items-center gap-1.5"
+                      >
+                        <Box className="w-3.5 h-3.5" />
+                        <span>Ver en 3D</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-              {model.photos.length > 1 && (
+
+              {resolvedPhotos.length > 1 && (
                 <div className="flex items-center justify-center gap-2.5">
-                  {model.photos.map((url, idx) => (
-                    <button
-                      key={url}
-                      type="button"
-                      onClick={() => setActivePhotoIdx(idx)}
-                      className={`w-16 h-16 rounded-xl overflow-hidden transition ${
-                        idx === activePhotoIdx
-                          ? "ring-2 ring-cyan-400 scale-105"
-                          : "opacity-60 hover:opacity-100"
-                      }`}
-                    >
-                      <img
-                        src={url}
-                        alt=""
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  ))}
+                  {resolvedPhotos.map((entry, idx) => {
+                    const thumbStage = photoStageMap[idx] || 0;
+                    const thumbUrl =
+                      thumbStage === 1 && entry.fallbackUrl
+                        ? entry.fallbackUrl
+                        : entry.primaryUrl;
+                    return (
+                      <button
+                        key={entry.primaryUrl || idx}
+                        type="button"
+                        onClick={() => setActivePhotoIdx(idx)}
+                        className={`w-16 h-16 rounded-xl overflow-hidden bg-gray-950 transition ${
+                          idx === safeActiveIdx
+                            ? "ring-2 ring-cyan-400 scale-105"
+                            : "opacity-60 hover:opacity-100"
+                        }`}
+                      >
+                        {thumbStage < 2 ? (
+                          <img
+                            src={thumbUrl}
+                            alt={`${model.title} ${idx + 1}`}
+                            onError={() => handlePhotoError(idx, entry)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-gray-500">
+                            <Camera className="w-4 h-4" />
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
           ) : (
             <ModelViewer
               modelFile={model.modelFile}
-              modelUrl={model.modelUrl}
+              modelUrl={resolveIpfsUrl(model.modelCid || model.modelUrl) || model.modelUrl}
               presetFallback={model.presetFallback || "torusKnot"}
               initialColor={model.color || "#6366F1"}
               autoRotate={true}

@@ -28,6 +28,7 @@ import {
   uploadDesignToIPFS,
   validate3DFile,
   validatePhotoFile,
+  resolveIpfsUrl,
 } from "../services/pinataService";
 import {
   validate3DFileSecurity,
@@ -289,6 +290,9 @@ export default function MintingView({
       setIpfsResult(result);
 
       // Fase 1 + 3: Si el contrato está desplegado y la wallet conectada, acuñar en Soneium Minato
+      let onChainTokenId = null;
+      const finalMetadataUri = result.metadataUri || result.metadataIpfsUri;
+
       if (isContractDeployed && isConnected) {
         setStatusMessage(t("mint.waitingWallet"));
         toast.loading(t("mint.waitingConfirmation"), { id: toastId });
@@ -299,7 +303,7 @@ export default function MintingView({
           abi: DESIGN_REGISTRY_ABI,
           functionName: "createDesign",
           args: [
-            result.metadataUri,
+            finalMetadataUri,
             parseEther(priceEth || "0.02"),
             BigInt(parseInt(initialSupply, 10) || 1),
             royaltyBps,
@@ -312,6 +316,19 @@ export default function MintingView({
 
         if (publicClient) {
           await publicClient.waitForTransactionReceipt({ hash });
+          try {
+            const allDesigns = await publicClient.readContract({
+              address: contractAddress,
+              abi: DESIGN_REGISTRY_ABI,
+              functionName: "getAllDesigns",
+            });
+            if (Array.isArray(allDesigns) && allDesigns.length > 0) {
+              const latest = allDesigns[allDesigns.length - 1];
+              if (latest?.tokenId !== undefined) {
+                onChainTokenId = Number(latest.tokenId);
+              }
+            }
+          } catch {}
         }
 
         setIsConfirmed(true);
@@ -322,15 +339,24 @@ export default function MintingView({
         toast.success(t("mint.txSuccess"), { id: toastId });
       }
 
+      // Resolver únicamente URLs reales de IPFS (nunca blob: ni objetos File locales)
+      const ipfsPhotos = (
+        result.photoGatewayUrls?.length > 0
+          ? result.photoGatewayUrls
+          : (result.photoUris || result.photoCids || [])
+      )
+        .map((u) => resolveIpfsUrl(u))
+        .filter(Boolean);
+
       // Agregar al catálogo local para visualización y descarga inmediata en el Marketplace
       if (onDesignMinted) {
         onDesignMinted({
-          tokenId: Date.now(),
-          title: title.trim(),
-          author: author.trim(),
+          tokenId: onChainTokenId ?? Date.now(),
+          title: safeTitle,
+          author: safeAuthor,
           creatorAddress: address || "",
           description:
-            description.trim() ||
+            safeDescription ||
             "Diseño 3D subido a Pinata IPFS desde BlockMaker Studio.",
           priceEth: priceEth || "0.02",
           royaltyBps: Math.round((parseFloat(royaltyPercent) || 5) * 100),
@@ -338,17 +364,16 @@ export default function MintingView({
           format: result.format,
           fileSize: file.size || 0,
           licenseType: "ERC-1155",
-          category,
+          category: safeCategory,
           trending: true,
           originalFileName: file.name,
           modelCid: result.modelCid,
-          modelFile: file,
-          modelUrl: result.modelGatewayUrl,
-          photos:
-            result.photoGatewayUrls?.length > 0
-              ? result.photoGatewayUrls
-              : photoPreviews,
-          metadataUri: result.metadataUri,
+          modelUrl: resolveIpfsUrl(result.modelCid) || result.modelGatewayUrl,
+          image: ipfsPhotos[0] || "",
+          photoCids: result.photoCids || [],
+          photoUris: result.photoUris || [],
+          photos: ipfsPhotos,
+          metadataUri: finalMetadataUri,
           color: "#6366F1",
           isDemo: !isContractDeployed,
           ownedByCurrentUser: true,
