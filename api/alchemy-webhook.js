@@ -4,9 +4,16 @@
  * Endpoint receptor para notificaciones de eventos on-chain de Alchemy (Address Activity Webhook).
  * Procesa y registra en los logs de Vercel las transacciones de contratos y wallets monitoreadas,
  * validando opcionalmente la firma HMAC-SHA256 con ALCHEMY_SIGNING_KEY.
+ *
+ * Actualiza la tabla `leaderboard` en Supabase:
+ * - Minteo de modelo: +100 puntos y +1 en mints_count
+ * - Compra de licencia o transacción: +50 puntos y +1 en purchases_count
  */
 
 import crypto from "crypto";
+import { createClient } from "@supabase/supabase-js";
+
+const TARGET_CONTRACT = "0x3c612a46b26ed10b4e4c905a877d64fdde17db7a";
 
 /**
  * Valida la firma HMAC-SHA256 enviada en el encabezado x-alchemy-signature.
@@ -110,10 +117,22 @@ export default async function handler(req, res) {
   } else {
     console.log(`[Alchemy Webhook] Total de actividades recibidas: ${activities.length}`);
 
-    activities.forEach((act, index) => {
+    // Configurar cliente de Supabase con permisos de servicio (Service Role Key)
+    const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    let supabase = null;
+    if (supabaseUrl && supabaseServiceKey) {
+      supabase = createClient(supabaseUrl, supabaseServiceKey);
+    } else {
+      console.warn("[Alchemy Webhook] ⚠️ Supabase no configurado en variables de entorno (VITE_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY faltantes).");
+    }
+
+    for (let index = 0; index < activities.length; index++) {
+      const act = activities[index];
       const txHash = act.hash || "Sin hash";
-      const from = act.fromAddress || "Desconocido";
-      const to = act.toAddress || "Desconocido";
+      const from = act.fromAddress ? act.fromAddress.toLowerCase() : null;
+      const to = act.toAddress ? act.toAddress.toLowerCase() : null;
       const value = act.value !== undefined ? `${act.value} ${act.asset || "ETH"}` : "0 ETH";
       const category = act.category || "external";
       const blockNum = act.blockNum ? parseInt(act.blockNum, 16) : "N/A";
@@ -129,7 +148,65 @@ export default async function handler(req, res) {
       if (act.rawContract?.address) {
         console.log(`  • Contrato:   ${act.rawContract.address}`);
       }
-    });
+
+      // Validar si la interacción tiene como destino el contrato de BlockMaker
+      const contractMatch =
+        to &&
+        (to === TARGET_CONTRACT.toLowerCase() ||
+          to === (process.env.VITE_CONTRACT_ADDRESS || "").toLowerCase());
+
+      if (contractMatch && from && supabase) {
+        try {
+          // Si el valor en ETH es mayor a 0, se considera compra de licencia; si es 0, minteo de modelo
+          const isPurchase = Number(act.value) > 0;
+          const pointsDelta = isPurchase ? 50 : 100;
+          const mintsDelta = isPurchase ? 0 : 1;
+          const purchasesDelta = isPurchase ? 1 : 0;
+
+          // Consultar registro existente de la wallet en el leaderboard
+          const { data: existing, error: fetchErr } = await supabase
+            .from("leaderboard")
+            .select("wallet_address, points, mints_count, purchases_count, completed_quests")
+            .eq("wallet_address", from)
+            .maybeSingle();
+
+          if (fetchErr) {
+            console.error(`[Alchemy Webhook] Error al consultar leaderboard para ${from}:`, fetchErr.message);
+          }
+
+          const currentPoints = Number(existing?.points || 0);
+          const currentMints = Number(existing?.mints_count || 0);
+          const currentPurchases = Number(existing?.purchases_count || 0);
+          const currentQuests = Array.isArray(existing?.completed_quests)
+            ? existing.completed_quests
+            : [];
+
+          const newPoints = currentPoints + pointsDelta;
+          const newMints = currentMints + mintsDelta;
+          const newPurchases = currentPurchases + purchasesDelta;
+
+          // Upsert en la tabla leaderboard
+          const { error: upsertErr } = await supabase.from("leaderboard").upsert({
+            wallet_address: from,
+            points: newPoints,
+            mints_count: newMints,
+            purchases_count: newPurchases,
+            completed_quests: currentQuests,
+            updated_at: new Date().toISOString(),
+          });
+
+          if (upsertErr) {
+            console.error(`[Alchemy Webhook] Error al hacer upsert en leaderboard para ${from}:`, upsertErr.message);
+          } else {
+            console.log(
+              `[Alchemy Webhook] 🏆 Leaderboard actualizado para ${from}: +${pointsDelta} pts (${isPurchase ? "Compra" : "Minteo"}) | Total: ${newPoints} pts | Minteos: ${newMints} | Compras: ${newPurchases}`
+            );
+          }
+        } catch (dbErr) {
+          console.error(`[Alchemy Webhook] Excepción al interactuar con Supabase:`, dbErr.message);
+        }
+      }
+    }
   }
   console.log("==================================================");
 

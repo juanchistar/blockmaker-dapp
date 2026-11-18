@@ -293,13 +293,45 @@ export function useMissions({
     loadMissionsForWallet(connectedAccount)
   );
 
+  // Helper interno para sincronizar una quest completada con Supabase
+  const syncQuestWithSupabase = useCallback((wallet, questId, points) => {
+    if (!wallet || !questId) return;
+    fetch("/api/sync-quest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        walletAddress: wallet,
+        questId,
+        points: Number(points) || 0,
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.success && !data?.alreadyCompleted) {
+          console.log(`[Supabase Sync] Quest ${questId} sincronizada para ${wallet} (+${points} pts)`);
+        }
+      })
+      .catch((err) => {
+        console.warn("[Supabase Sync] Error al sincronizar quest:", err.message);
+      });
+  }, []);
+
+
   // 2. Al cambiar la wallet conectada, recargar el progreso específico de esa wallet
   useEffect(() => {
     const updatedMissions = loadMissionsForWallet(connectedAccount);
     setMissions(updatedMissions);
     setInspectedCount(getInspectedModels(connectedAccount).length);
     setMaxDownloadsCount(getCreatorMaxDownloads(connectedAccount, creatorModels));
-  }, [connectedAccount]);
+
+    // Sincronizar en segundo plano misiones completadas con Supabase
+    if (connectedAccount && Array.isArray(updatedMissions)) {
+      const completed = updatedMissions.filter((m) => m.isCompleted);
+      completed.forEach((m) => {
+        syncQuestWithSupabase(connectedAccount, m.id, m.points);
+      });
+    }
+  }, [connectedAccount, syncQuestWithSupabase]);
 
   // 3. Escuchar eventos de interacción 3D y descargas en tiempo real
   useEffect(() => {
@@ -330,6 +362,7 @@ export function useMissions({
     }
   }, [missions, connectedAccount]);
 
+
   // Helper interno para marcar una misión como completada
   const completeMission = useCallback(
     (id, customToast = null) => {
@@ -348,6 +381,11 @@ export function useMissions({
           console.error("Error al persistir misión completada:", err);
         }
 
+        // Sincronizar quest en Supabase inmediatamente
+        if (connectedAccount) {
+          syncQuestWithSupabase(connectedAccount, target.id, target.points);
+        }
+
         if (customToast) {
           toast.success(customToast, { icon: "🎉" });
         } else {
@@ -360,7 +398,7 @@ export function useMissions({
         return updated;
       });
     },
-    [connectedAccount]
+    [connectedAccount, syncQuestWithSupabase]
   );
 
   // 5. Auto-verificación de Minteo: Si creatorModels.length > 0, completa la misión id: 3

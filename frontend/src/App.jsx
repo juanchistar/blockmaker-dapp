@@ -10,6 +10,7 @@ import {
 import Layout from "./components/Layout";
 import MarketplaceView from "./components/MarketplaceView";
 import MintingView from "./components/MintingView";
+import LeaderboardView from "./components/LeaderboardView";
 import {
   getSavedContractAddress,
   saveContractAddress,
@@ -208,6 +209,8 @@ export default function App() {
           contractAddress={contractAddress}
           onDesignMinted={handleDesignMinted}
         />
+      ) : activeTab === "leaderboard" && !isSpecialRoute ? (
+        <LeaderboardView />
       ) : (
         <MarketplaceView
           contractAddress={contractAddress}

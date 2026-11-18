@@ -22,6 +22,7 @@ import {
   LogOut,
   ChevronDown,
   Mail,
+  Trophy,
 } from "lucide-react";
 
 const NAV_ITEMS = [
@@ -29,6 +30,7 @@ const NAV_ITEMS = [
   { id: "marketplace", labelKey: "nav.marketplace", descKey: "nav.marketplaceDesc", icon: Compass },
   { id: "purchases", labelKey: "nav.purchases", descKey: "nav.purchasesDesc", icon: ShoppingBag },
   { id: "minting", labelKey: "nav.minting", descKey: "nav.mintingDesc", icon: PlusCircle },
+  { id: "leaderboard", labelKey: "nav.leaderboard", descKey: "nav.leaderboardDesc", icon: Trophy },
 ];
 
 export default function Layout({
