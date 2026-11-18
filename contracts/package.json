@@ -1,0 +1,19 @@
+{
+  "name": "blockmaker-contracts",
+  "version": "1.0.0",
+  "description": "Smart Contracts for BlockMaker 3D Marketplace on Soneium Minato",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "deploy:minato": "hardhat run scripts/deploy.js --network soneiumMinato",
+    "deploy:local": "hardhat run scripts/deploy.js --network hardhat"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "dotenv": "^16.4.5",
+    "hardhat": "^2.22.15"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "^5.1.0"
+  }
+}

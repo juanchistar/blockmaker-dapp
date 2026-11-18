@@ -1,0 +1,573 @@
+import React, { useState, useEffect } from "react";
+import { useParams, Link, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { useAccount, usePublicClient } from "wagmi";
+import { formatEther } from "viem";
+import toast from "react-hot-toast";
+import {
+  ArrowLeft,
+  ShoppingBag,
+  Download,
+  ExternalLink,
+  Box,
+  Camera,
+  CheckCircle2,
+  Sparkles,
+  FileCode2,
+  Flag,
+} from "lucide-react";
+import ModelViewer from "./ModelViewer";
+import {
+  CONTRACT_ADDRESS,
+  DESIGN_REGISTRY_ABI,
+  isValidContractAddress,
+} from "../config/contract";
+import {
+  fetchMetadataFromIPFS,
+  resolveIpfsUrl,
+} from "../services/pinataService";
+import { soneiumMinato } from "../config/wagmi";
+
+function formatFileSize(design) {
+  if (!design) return null;
+  if (design.fileSizeFormatted) return design.fileSizeFormatted;
+  const bytes = Number(design.fileSize || design.modelFile?.size || 0);
+  if (!bytes || bytes <= 0) return "1.2 MB";
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/**
+ * Página de Detalle del Modelo (ModelDetail.jsx)
+ * Ruta: /model/:id
+ * Lee el :id de la URL (useParams), busca el modelo en el estado global o consulta el contrato/IPFS,
+ * y presenta un layout de dos columnas con el Visor 3D grande a la izquierda y la información + compra/descarga a la derecha.
+ */
+export default function ModelDetail({
+  models = [],
+  contractAddress = CONTRACT_ADDRESS,
+  isBuying = false,
+  buyingTokenId = null,
+  isDownloadingId = null,
+  onBuy,
+  onDownload,
+}) {
+  const { t } = useTranslation();
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { address } = useAccount();
+  const publicClient = usePublicClient({ chainId: soneiumMinato.id });
+  const isContractDeployed = isValidContractAddress(contractAddress);
+
+  const [viewMode, setViewMode] = useState("3d"); // "3d" | "photos"
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [licenseAmount, setLicenseAmount] = useState(1);
+  const [fetchedModel, setFetchedModel] = useState(null);
+  const [isLoadingChain, setIsLoadingChain] = useState(false);
+  const [hasErc1155Balance, setHasErc1155Balance] = useState(false);
+
+  // 1. Buscar primero en el catálogo global cargado
+  const catalogModel = models.find(
+    (m) => String(m.tokenId) === String(id) || String(m.id) === String(id)
+  );
+
+  const model = catalogModel || fetchedModel;
+
+  // 2. Si no está en el estado local o para validar el saldo ERC-1155 en tiempo real desde la blockchain
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function verifyContractAndMetadata() {
+      if (!id || !publicClient || !isContractDeployed) return;
+
+      const numericId = Number(id);
+      if (Number.isNaN(numericId) || numericId <= 0) return;
+
+      try {
+        // Verificar saldo del token ERC-1155 en la wallet conectada
+        if (address) {
+          const bal = await publicClient.readContract({
+            address: contractAddress,
+            abi: DESIGN_REGISTRY_ABI,
+            functionName: "balanceOf",
+            args: [address, BigInt(numericId)],
+          });
+          if (!isCancelled && Number(bal) > 0) {
+            setHasErc1155Balance(true);
+          }
+        }
+
+        // Si el modelo aún no estaba en el array global, consultarlo del contrato + IPFS
+        if (!catalogModel) {
+          setIsLoadingChain(true);
+          const allOnChain = await publicClient.readContract({
+            address: contractAddress,
+            abi: DESIGN_REGISTRY_ABI,
+            functionName: "getAllDesigns",
+          });
+          const match = Array.isArray(allOnChain)
+            ? allOnChain.find((d) => Number(d.tokenId) === numericId)
+            : null;
+
+          if (match) {
+            let meta = {};
+            try {
+              meta = await fetchMetadataFromIPFS(match.metadataURI);
+            } catch {}
+
+            if (!isCancelled) {
+              setFetchedModel({
+                tokenId: Number(match.tokenId),
+                title:
+                  meta.title || meta.name || `Diseño 3D #${Number(match.tokenId)}`,
+                author: meta.author || match.creator,
+                creatorAddress: match.creator,
+                description:
+                  meta.description ||
+                  "Modelo 3D registrado en Soneium Minato Testnet.",
+                priceEth: formatEther(match.price),
+                royaltyBps: Number(match.royaltyBps),
+                totalMinted: Number(match.totalMinted),
+                format: meta.properties?.fileFormat || "STL",
+                fileSize: meta.properties?.fileSize || 0,
+                licenseType: meta.properties?.licenseType || "ERC-1155",
+                category: meta.properties?.category || "Pasatiempo y DIY",
+                originalFileName: meta.properties?.originalFileName || "",
+                modelCid: meta.modelCid || "",
+                modelUrl: meta.modelGatewayUrl || "",
+                photos: meta.photoGatewayUrls || [],
+                metadataUri: match.metadataURI,
+                color: "#6366F1",
+                isDemo: false,
+              });
+            }
+          }
+        }
+      } catch {
+        // Si es un ID de demostración (ej. 101-104), ya se resuelve por catalogModel
+      } finally {
+        if (!isCancelled) setIsLoadingChain(false);
+      }
+    }
+
+    verifyContractAndMetadata();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [id, catalogModel, publicClient, isContractDeployed, contractAddress, address]);
+
+  if (isLoadingChain && !model) {
+    return (
+      <div className="rounded-2xl bg-gray-900 p-12 text-center space-y-4 shadow-lg">
+        <div className="w-8 h-8 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-sm text-gray-300">
+          {t("detail.loadingChain", { id })}
+        </p>
+      </div>
+    );
+  }
+
+  if (!model) {
+    return (
+      <div className="space-y-6">
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-gray-300 hover:text-white text-xs sm:text-sm font-medium transition shadow-md"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t("detail.backToMarket")}</span>
+        </button>
+
+        <div className="rounded-2xl bg-gray-900 p-12 text-center space-y-3 shadow-lg">
+          <h2 className="text-lg font-bold text-white">
+            {t("detail.notFoundTitle", { id })}
+          </h2>
+          <p className="text-xs sm:text-sm text-gray-400 max-w-md mx-auto">
+            {t("detail.notFoundHint")}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const isOwned = Boolean(model.isUnlocked || hasErc1155Balance);
+  const isThisBuying = isBuying && buyingTokenId === model.tokenId;
+  const isThisDownloading = isDownloadingId === model.tokenId;
+  const hasPhotos = Array.isArray(model.photos) && model.photos.length > 0;
+  const fileSizeBadge = formatFileSize(model);
+
+  const unitPrice = parseFloat(model.priceEth) || 0;
+  const totalPrice = (unitPrice * licenseAmount).toFixed(4);
+  const creatorProceeds = (unitPrice * licenseAmount * 0.975).toFixed(4);
+  const marketplaceFee = (unitPrice * licenseAmount * 0.025).toFixed(4);
+
+  const handleReportCopyright = () => {
+    toast(
+      t("detail.reportToast"),
+      {
+        icon: "🚩",
+        duration: 6500,
+        style: {
+          background: "#18181b",
+          color: "#f43f5e",
+          border: "1px solid rgba(244, 63, 94, 0.25)",
+          padding: "12px 16px",
+          fontSize: "12px",
+          lineHeight: "1.4",
+          maxWidth: "440px",
+          boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.5)",
+        },
+      }
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Botón superior izquierdo: Volver al Marketplace */}
+      <div className="flex items-center justify-between">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-gray-300 hover:text-white text-xs sm:text-sm font-medium transition shadow-md"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t("detail.backToMarket")}</span>
+        </Link>
+
+        <span className="text-xs text-gray-500 font-mono">
+          Token ID #{model.tokenId}
+        </span>
+      </div>
+
+      {/* Layout Principal de Dos Columnas (Desktop: 7/5, Móvil: Apilado) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* COLUMNA IZQUIERDA (VISUAL): Contenedor grande para el Visor 3D y Fotos */}
+        <div className="lg:col-span-7 rounded-2xl bg-gray-900 p-4 sm:p-6 shadow-xl space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 bg-gray-950 p-1 rounded-xl text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode("3d")}
+                className={`px-3.5 py-1.5 rounded-lg font-semibold transition flex items-center gap-1.5 ${
+                  viewMode === "3d"
+                    ? "bg-indigo-600 text-white shadow-md"
+                    : "text-gray-400 hover:text-white"
+                }`}
+              >
+                <Box className="w-4 h-4" />
+                <span>{t("detail.interactiveViewer")}</span>
+              </button>
+
+              {hasPhotos && (
+                <button
+                  type="button"
+                  onClick={() => setViewMode("photos")}
+                  className={`px-3.5 py-1.5 rounded-lg font-semibold transition flex items-center gap-1.5 ${
+                    viewMode === "photos"
+                      ? "bg-cyan-600 text-white shadow-md"
+                      : "text-gray-400 hover:text-white"
+                  }`}
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>{t("detail.realPhotos", { count: model.photos.length })}</span>
+                </button>
+              )}
+            </div>
+
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-950 text-[11px] text-gray-400">
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+              <span>{t("detail.freeOrbit")}</span>
+            </span>
+          </div>
+
+          {viewMode === "photos" && hasPhotos ? (
+            <div className="space-y-3">
+              <div className="h-[400px] sm:h-[500px] rounded-2xl overflow-hidden bg-gray-950 flex items-center justify-center">
+                <img
+                  src={model.photos[activePhotoIdx] || model.photos[0]}
+                  alt={model.title}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
+              {model.photos.length > 1 && (
+                <div className="flex items-center justify-center gap-2.5">
+                  {model.photos.map((url, idx) => (
+                    <button
+                      key={url}
+                      type="button"
+                      onClick={() => setActivePhotoIdx(idx)}
+                      className={`w-16 h-16 rounded-xl overflow-hidden transition ${
+                        idx === activePhotoIdx
+                          ? "ring-2 ring-cyan-400 scale-105"
+                          : "opacity-60 hover:opacity-100"
+                      }`}
+                    >
+                      <img
+                        src={url}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <ModelViewer
+              modelFile={model.modelFile}
+              modelUrl={model.modelUrl}
+              presetFallback={model.presetFallback || "torusKnot"}
+              initialColor={model.color || "#6366F1"}
+              autoRotate={true}
+              compact={false}
+              heightClass="h-[400px] sm:h-[500px]"
+            />
+          )}
+        </div>
+
+        {/* COLUMNA DERECHA (INFORMACIÓN + BLOQUE DE COMPRA / DESCARGA) */}
+        <div className="lg:col-span-5 rounded-2xl bg-gray-900 p-6 sm:p-8 shadow-xl flex flex-col justify-between space-y-6">
+          <div className="space-y-5">
+            {/* Badges con Metadatos (formato, tamaño, categoría, licencia) */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-3 py-1 rounded-lg bg-indigo-500/20 text-indigo-300 text-xs font-bold">
+                .{model.format || "STL"}
+              </span>
+              <span className="px-3 py-1 rounded-lg bg-gray-800 text-indigo-200 text-xs font-medium">
+                {model.licenseType || "ERC-1155"}
+              </span>
+              {fileSizeBadge && (
+                <span className="px-3 py-1 rounded-lg bg-gray-800 text-gray-300 text-xs font-mono">
+                  {fileSizeBadge}
+                </span>
+              )}
+              {model.category && (
+                <span className="px-3 py-1 rounded-lg bg-gray-800 text-gray-300 text-xs">
+                  {model.category}
+                </span>
+              )}
+              {isOwned && (
+                <span className="px-3 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-semibold flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{t("detail.licenseInWallet")}</span>
+                </span>
+              )}
+            </div>
+
+            {/* Título Grande del Modelo */}
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
+              {model.title}
+            </h1>
+
+            {/* Enlace Clickeable a la Wallet del Creador */}
+            <div className="flex items-center justify-between p-3.5 rounded-xl bg-gray-950/70">
+              <div className="text-xs text-gray-400">
+                <span>{t("detail.createdBy")} </span>
+                <Link
+                  to={`/creator/${encodeURIComponent(
+                    model.creatorAddress || model.author || ""
+                  )}`}
+                  className="text-gray-200 hover:text-blue-400 hover:underline font-mono font-semibold transition ml-1"
+                >
+                  {model.author}
+                </Link>
+              </div>
+              <span className="text-[11px] text-gray-400">
+                {t("detail.royalties", { percent: ((model.royaltyBps || 500) / 100).toFixed(1) })}
+              </span>
+            </div>
+
+            {/* Descripción Completa del Modelo traída de IPFS */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                {t("detail.descriptionTitle")}
+              </h3>
+              <p className="text-sm text-gray-300 leading-relaxed whitespace-pre-line">
+                {model.description}
+              </p>
+            </div>
+
+            {/* Información técnica de almacenamiento IPFS */}
+            {model.modelCid && (
+              <div className="p-3.5 rounded-xl bg-gray-950/70 text-xs space-y-1.5">
+                <div className="flex items-center justify-between text-gray-400">
+                  <span className="flex items-center gap-1.5">
+                    <FileCode2 className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{t("detail.cidLabel")}</span>
+                  </span>
+                  <a
+                    href={resolveIpfsUrl(model.modelCid)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-indigo-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>{t("detail.viewGateway")}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+                <p className="font-mono text-[11px] text-gray-300 truncate">
+                  {model.modelCid}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Bloque Destacado Inferior: Precio + Botón de Comprar o Descargar */}
+          <div className="rounded-2xl bg-gray-950 p-5 space-y-4 shadow-inner">
+            <div className="flex items-baseline justify-between">
+              <div>
+                <span className="text-xs text-gray-400 block">
+                  {t("detail.priceLabel")}
+                </span>
+                <span className="text-2xl sm:text-3xl font-extrabold text-white">
+                  {model.priceEth} ETH
+                </span>
+              </div>
+              <span className="text-xs text-gray-400">
+                {t("detail.licensesMinted", { count: model.totalMinted || 1 })}
+              </span>
+            </div>
+
+            {isOwned ? (
+              <div className="space-y-3 pt-1">
+                <div className="p-3 rounded-xl bg-emerald-950/50 text-xs text-emerald-200 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>
+                    {t("detail.ownedNotice")}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isThisDownloading}
+                  onClick={() => onDownload?.(model)}
+                  className="w-full py-3.5 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-emerald-600/25 transition flex items-center justify-center gap-2"
+                >
+                  {isThisDownloading ? (
+                    <>
+                      <svg
+                        className="animate-spin h-4 w-4 text-white shrink-0"
+                        xmlns="http://www.w3.org/2000/svg"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                      >
+                        <circle
+                          className="opacity-25"
+                          cx="12"
+                          cy="12"
+                          r="10"
+                          stroke="currentColor"
+                          strokeWidth="4"
+                        />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                        />
+                      </svg>
+                      <span>{t("card.downloading")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-4 h-4" />
+                      <span>{t("detail.downloadFile", { format: model.format || "STL" })}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4 pt-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs text-gray-300">
+                    {t("detail.quantityToBuy")}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="50"
+                    value={licenseAmount}
+                    onChange={(e) =>
+                      setLicenseAmount(
+                        Math.max(1, Number(e.target.value) || 1)
+                      )
+                    }
+                    className="w-20 px-2.5 py-1.5 rounded-lg bg-gray-900 text-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                  />
+                </div>
+
+                <div className="p-3 rounded-xl bg-gray-900/90 text-xs space-y-1">
+                  <div className="flex justify-between font-semibold text-white">
+                    <span>{t("detail.totalToPay")}</span>
+                    <span>{totalPrice} ETH</span>
+                  </div>
+                  <div className="flex justify-between text-emerald-400/90 text-[11px]">
+                    <span>{t("detail.creatorProceeds")}</span>
+                    <span>{creatorProceeds} ETH</span>
+                  </div>
+                  <div className="flex justify-between text-indigo-400/90 text-[11px]">
+                    <span>{t("detail.treasuryFee")}</span>
+                    <span>{marketplaceFee} ETH</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isThisBuying}
+                  onClick={() => onBuy?.(model, licenseAmount)}
+                  className="w-full py-3.5 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2"
+                >
+                  {isThisBuying ? (
+                    <>
+                      <svg
+                        className="animate-spin h-4 w-4 text-white shrink-0"
+                        xmlns="http://www.w3.org/2000/svg"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                      >
+                        <circle
+                          className="opacity-25"
+                          cx="12"
+                          cy="12"
+                          r="10"
+                          stroke="currentColor"
+                          strokeWidth="4"
+                        />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                        />
+                      </svg>
+                      <span>{t("card.processing")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>{t("card.buyPrice", { price: totalPrice })}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Botón sutil de reporte de Copyright y Slashing */}
+          <div className="pt-2 text-center">
+            <button
+              type="button"
+              onClick={handleReportCopyright}
+              className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-rose-400 transition-colors py-1 px-2.5 rounded-lg hover:bg-rose-500/10 group"
+              title={t("detail.reportTitle")}
+            >
+              <Flag className="w-3.5 h-3.5 text-gray-500 group-hover:text-rose-400 transition-colors" />
+              <span>{t("detail.reportCopyright")}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

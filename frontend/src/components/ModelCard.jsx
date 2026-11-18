@@ -1,0 +1,291 @@
+import React, { useState } from "react";
+import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import {
+  Box,
+  Image as ImageIcon,
+  ShoppingBag,
+  Download,
+} from "lucide-react";
+import ModelViewer from "./ModelViewer";
+import { resolveIpfsUrl } from "../services/pinataService";
+
+/**
+ * Formatea bytes o cadena de peso de archivo (ej. "1.4 MB" o "556 KB")
+ */
+function formatFileSizeBadge(design) {
+  if (design.fileSizeFormatted) return design.fileSizeFormatted;
+  const bytes = Number(design.fileSize || design.modelFile?.size || 0);
+  if (!bytes || bytes <= 0) return null;
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/**
+ * Genera una imagen SVG data-uri limpia de respaldo cuando el modelo aún no tiene foto subida
+ */
+function getFallbackCoverImage(design) {
+  const accent = encodeURIComponent(design.color || "#6366F1");
+  const title = encodeURIComponent((design.title || "Modelo 3D").slice(0, 24));
+  const format = encodeURIComponent(design.format || "STL");
+  return `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="600" height="450" viewBox="0 0 600 450"><defs><radialGradient id="g" cx="50%" cy="45%" r="60%"><stop offset="0%" stop-color="${accent}" stop-opacity="0.32"/><stop offset="100%" stop-color="%23030712" stop-opacity="1"/></radialGradient></defs><rect width="600" height="450" fill="url(%23g)"/><g transform="translate(300,195)" stroke="${accent}" stroke-width="3" fill="none"><polygon points="0,-68 62,-34 62,34 0,68 -62,34 -62,-34" fill="${accent}" fill-opacity="0.14"/><polyline points="-62,-34 0,0 62,-34"/><line x1="0" y1="0" x2="0" y2="68"/></g><text x="300" y="325" text-anchor="middle" fill="%23F8FAFC" font-family="system-ui,sans-serif" font-size="19" font-weight="700">${title}</text><text x="300" y="352" text-anchor="middle" fill="%2394A3B8" font-family="monospace" font-size="12">Modelo .${format} · Clic en Ver 3D</text></svg>`;
+}
+
+/**
+ * Componente de Tarjeta de Producto (ModelCard.jsx)
+ * - Envuelve la imagen principal, el título y el botón "Detalles" con <Link to={`/model/${modelId}`}>.
+ * - Mantiene el botón "Ver 3D" superpuesto para previsualización 3D rápida dentro de la tarjeta.
+ */
+export default function ModelCard({
+  design,
+  isBuying,
+  isDownloading,
+  onBuy,
+  onDownload,
+  onSelectCreator,
+}) {
+  const { t } = useTranslation();
+  const [is3DViewActive, setIs3DViewActive] = useState(false);
+  const [imgError, setImgError] = useState(false);
+
+  const modelId = design.id ?? design.tokenId;
+  const detailPath = `/model/${modelId}`;
+  const creatorPath = `/creator/${encodeURIComponent(
+    design.creatorAddress || design.author || ""
+  )}`;
+
+  const primaryPhotoUrl =
+    !imgError && design.photos && design.photos.length > 0
+      ? resolveIpfsUrl(design.photos[0])
+      : !imgError && design.image
+      ? resolveIpfsUrl(design.image)
+      : getFallbackCoverImage(design);
+
+  const fileSizeLabel = formatFileSizeBadge(design);
+
+  return (
+    <div className="rounded-2xl bg-gray-900 hover:bg-gray-900/95 transition-all duration-200 flex flex-col overflow-hidden shadow-lg hover:shadow-xl">
+      {/* Contenedor Visual: Imagen Estática con <Link> a /model/:id vs Visor 3D bajo demanda */}
+      <div className="p-3 pb-0">
+        <div className="relative w-full h-56 rounded-xl overflow-hidden bg-gray-950">
+          {is3DViewActive ? (
+            <>
+              <ModelViewer
+                modelFile={design.modelFile}
+                modelUrl={design.modelUrl}
+                presetFallback={design.presetFallback || "torusKnot"}
+                initialColor={design.color || "#6366F1"}
+                autoRotate={true}
+                compact={true}
+                heightClass="h-56"
+              />
+              {/* Botón superpuesto para regresar a la imagen estática */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIs3DViewActive(false);
+                }}
+                className="absolute top-3 left-3 z-20 px-3 py-1.5 rounded-xl bg-gray-900/90 hover:bg-gray-800 text-gray-200 text-xs font-semibold backdrop-blur-md transition flex items-center gap-1.5 shadow-md"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
+                <span>{t("card.viewPhoto")}</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                to={detailPath}
+                className="block w-full h-full focus:outline-none"
+                title={t("card.viewDetailsOf", { title: design.title })}
+              >
+                <img
+                  src={primaryPhotoUrl}
+                  alt={design.title}
+                  loading="lazy"
+                  onError={() => setImgError(true)}
+                  className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
+                />
+              </Link>
+
+              {/* Botón superpuesto "Ver 3D" */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIs3DViewActive(true);
+                }}
+                className="absolute bottom-3 right-3 z-10 px-3.5 py-1.5 rounded-xl bg-indigo-600/95 hover:bg-indigo-500 text-white text-xs font-semibold backdrop-blur-md transition flex items-center gap-1.5 shadow-lg"
+              >
+                <Box className="w-3.5 h-3.5" />
+                <span>{t("card.view3d")}</span>
+              </button>
+            </>
+          )}
+
+          {/* Etiquetas de Información Técnica (Badges Superpuestos) */}
+          <div
+            className={`absolute left-2.5 z-10 flex items-center gap-1.5 flex-wrap pointer-events-none ${
+              is3DViewActive ? "bottom-2.5" : "top-2.5"
+            }`}
+          >
+            <span className="bg-black bg-opacity-60 text-white text-[11px] font-semibold px-2 py-1 rounded-md backdrop-blur-sm">
+              {design.format || "STL"}
+            </span>
+            <span className="bg-black bg-opacity-60 text-indigo-200 text-[11px] font-medium px-2 py-1 rounded-md backdrop-blur-sm">
+              {design.licenseType || "ERC-1155"}
+            </span>
+            {fileSizeLabel && (
+              <span className="bg-black bg-opacity-60 text-gray-300 text-[11px] font-mono px-2 py-1 rounded-md backdrop-blur-sm">
+                {fileSizeLabel}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Información del Producto */}
+      <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {design.category && (
+                <span className="px-2 py-0.5 rounded-md bg-gray-800 text-gray-300 text-[11px]">
+                  {design.category}
+                </span>
+              )}
+              {design.isUnlocked && (
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold">
+                  {t("card.purchased")}
+                </span>
+              )}
+            </div>
+            <span className="text-sm font-bold text-white shrink-0">
+              {design.priceEth} ETH
+            </span>
+          </div>
+
+          <Link
+            to={detailPath}
+            className="block group focus:outline-none"
+          >
+            <h3 className="text-base font-bold text-white group-hover:text-indigo-400 transition line-clamp-1 pt-0.5">
+              {design.title}
+            </h3>
+          </Link>
+
+          <p className="text-xs text-gray-400 truncate">
+            {t("card.createdBy")}{" "}
+            <Link
+              to={creatorPath}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectCreator?.(design.creatorAddress || design.author);
+              }}
+              className="text-gray-300 hover:text-blue-400 hover:underline transition font-mono cursor-pointer"
+              title={t("card.viewCreatorModels")}
+            >
+              {design.author}
+            </Link>
+          </p>
+
+          <p className="text-xs text-gray-300 line-clamp-2 leading-relaxed">
+            {design.description}
+          </p>
+        </div>
+
+        {/* Botones de Acción: <Link> en "Detalles" + Botón Comprar/Descargar */}
+        <div className="flex items-center gap-2 pt-1">
+          <Link
+            to={detailPath}
+            className="px-3.5 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium transition text-center"
+          >
+            {t("card.details")}
+          </Link>
+
+          {design.isUnlocked ? (
+            <button
+              type="button"
+              disabled={isDownloading}
+              onClick={() => onDownload(design)}
+              className="flex-1 py-2.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold transition flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20"
+            >
+              {isDownloading ? (
+                <>
+                  <svg
+                    className="animate-spin h-4 w-4 text-white shrink-0"
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                    />
+                    <path
+                      className="opacity-75"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                    />
+                  </svg>
+                  <span>{t("card.downloading")}</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{t("card.downloadFormat", { format: design.format })}</span>
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isBuying}
+              onClick={() => onBuy(design, 1)}
+              className="flex-1 py-2.5 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold transition flex items-center justify-center gap-2 shadow-md shadow-indigo-600/20"
+            >
+              {isBuying ? (
+                <>
+                  <svg
+                    className="animate-spin h-4 w-4 text-white shrink-0"
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                    />
+                    <path
+                      className="opacity-75"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                    />
+                  </svg>
+                  <span>{t("card.processing")}</span>
+                </>
+              ) : (
+                <>
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>{t("card.buyPrice", { price: design.priceEth })}</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

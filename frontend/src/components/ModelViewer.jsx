@@ -1,0 +1,285 @@
+import React, { Suspense, useEffect, useState, useRef, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { Canvas } from "@react-three/fiber";
+import { OrbitControls, Center, Html } from "@react-three/drei";
+import { RotateCcw, Box, Eye, Sparkles } from "lucide-react";
+import { resolveIpfsUrl } from "../services/pinataService";
+import { getPresetStlUrl } from "../utils/stlGenerator";
+import { parse3DArrayBuffer } from "../utils/modelParser";
+
+// Caché de recursos compatibles con React <Suspense>
+const geometryResourceCache = new Map();
+
+function createSuspenseResource(promise) {
+  let status = "pending";
+  let result;
+  const suspender = promise.then(
+    (res) => {
+      status = "success";
+      result = res;
+    },
+    (err) => {
+      status = "error";
+      result = err;
+    }
+  );
+  return {
+    read() {
+      if (status === "pending") throw suspender;
+      if (status === "error") throw result;
+      return result;
+    },
+  };
+}
+
+function getGeometryResource({ modelFile, modelUrl, presetFallback }) {
+  const cacheKey = modelFile
+    ? `file:${modelFile.name}:${modelFile.size}:${modelFile.lastModified}`
+    : `url:${modelUrl || presetFallback}`;
+
+  if (geometryResourceCache.has(cacheKey)) {
+    return geometryResourceCache.get(cacheKey);
+  }
+
+  const loadPromise = (async () => {
+    try {
+      if (modelFile && typeof modelFile.arrayBuffer === "function") {
+        const buffer = await modelFile.arrayBuffer();
+        return parse3DArrayBuffer(buffer, modelFile.name || "");
+      }
+
+      const targetUrl =
+        modelUrl && modelUrl.trim() !== ""
+          ? modelUrl.startsWith("blob:") || modelUrl.startsWith("data:")
+            ? modelUrl
+            : resolveIpfsUrl(modelUrl)
+          : getPresetStlUrl(presetFallback);
+
+      const response = await fetch(targetUrl);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const buffer = await response.arrayBuffer();
+      return parse3DArrayBuffer(buffer, targetUrl);
+    } catch (err) {
+      console.warn("Usando geometría de respaldo tras error al cargar modelo 3D:", err);
+      const fallbackUrl = getPresetStlUrl(presetFallback);
+      const fallbackRes = await fetch(fallbackUrl);
+      const fallbackBuf = await fallbackRes.arrayBuffer();
+      return parse3DArrayBuffer(fallbackBuf, "fallback.stl");
+    }
+  })();
+
+  const resource = createSuspenseResource(loadPromise);
+  geometryResourceCache.set(cacheKey, resource);
+  return resource;
+}
+
+/**
+ * Fallback de carga dentro de <Suspense> usando <Html> de @react-three/drei
+ */
+function MeshLoadingFallback() {
+  const { t } = useTranslation();
+  return (
+    <Html center>
+      <div className="flex flex-col items-center gap-2.5 px-4 py-3 rounded-xl bg-gray-900/95 text-xs text-gray-100 shadow-xl backdrop-blur-md whitespace-nowrap">
+        <div className="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+        <span className="font-medium tracking-wide">{t("viewer.loading")}</span>
+      </div>
+    </Html>
+  );
+}
+
+/**
+ * Subcomponente suspendido que lee la geometría 3D (.STL o .3MF) dentro de <Suspense>
+ */
+function SuspendedMesh({ resource, color, wireframe }) {
+  const geometry = resource.read();
+  if (!geometry) return null;
+
+  return (
+    <Center>
+      <mesh geometry={geometry} castShadow receiveShadow>
+        <meshStandardMaterial
+          color={color}
+          roughness={0.28}
+          metalness={0.65}
+          wireframe={wireframe}
+        />
+      </mesh>
+    </Center>
+  );
+}
+
+/**
+ * Componente Principal ModelViewer.jsx
+ * Renderiza archivos .STL y .3MF con <Suspense> + <Html> y auto-rotación suave en <OrbitControls>.
+ */
+export default function ModelViewer({
+  modelFile = null,
+  modelUrl = "",
+  presetFallback = "torusKnot",
+  initialColor = "#6366F1",
+  autoRotate = true,
+  compact = false,
+  heightClass = "h-80",
+}) {
+  const { t } = useTranslation();
+  const [wireframe, setWireframe] = useState(false);
+  const [rotate, setRotate] = useState(autoRotate);
+  const [color, setColor] = useState(initialColor);
+  const controlsRef = useRef(null);
+
+  const geometryResource = useMemo(
+    () => getGeometryResource({ modelFile, modelUrl, presetFallback }),
+    [modelFile, modelUrl, presetFallback]
+  );
+
+  useEffect(() => {
+    if (controlsRef.current) {
+      controlsRef.current.reset();
+    }
+  }, [geometryResource]);
+
+  const handleResetCamera = (e) => {
+    e.stopPropagation();
+    if (controlsRef.current) {
+      controlsRef.current.reset();
+    }
+  };
+
+  const filamentColors = [
+    { name: "Indigo Soneium", hex: "#6366F1" },
+    { name: "Cyan Neon", hex: "#06B6D4" },
+    { name: "Emerald Maker", hex: "#10B981" },
+    { name: "Amber Gold", hex: "#F59E0B" },
+    { name: "Titanium Silver", hex: "#E2E8F0" },
+  ];
+
+  return (
+    <div
+      className={`relative w-full ${heightClass} rounded-2xl overflow-hidden bg-gray-950 group select-none`}
+    >
+      {/* Badge superior izquierdo (en modo expandido) */}
+      {!compact && (
+        <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-900/85 text-[11px] font-medium text-gray-300 backdrop-blur-md pointer-events-none shadow-sm">
+          <Box className="w-3.5 h-3.5 text-indigo-400" />
+          <span>{t("viewer.badge")}</span>
+        </div>
+      )}
+
+      {/* Controles flotantes del Visor 3D */}
+      <div
+        className="absolute top-3 right-3 z-10 flex items-center gap-1.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={() => setWireframe((w) => !w)}
+          title={t("viewer.wireframeTitle")}
+          className={`px-2.5 py-1 rounded-lg text-xs font-medium transition backdrop-blur-md flex items-center gap-1 shadow-sm ${
+            wireframe
+              ? "bg-indigo-600 text-white"
+              : "bg-gray-900/85 text-gray-300 hover:text-white hover:bg-gray-800"
+          }`}
+        >
+          <Eye className="w-3.5 h-3.5" />
+          {!compact && <span>{t("viewer.wireframe")}</span>}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setRotate((r) => !r)}
+          title={t("viewer.rotateTitle")}
+          className={`px-2.5 py-1 rounded-lg text-xs font-medium transition backdrop-blur-md flex items-center gap-1 shadow-sm ${
+            rotate
+              ? "bg-cyan-600 text-white"
+              : "bg-gray-900/85 text-gray-300 hover:text-white hover:bg-gray-800"
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          {!compact && <span>{t("viewer.rotate")}</span>}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleResetCamera}
+          title={t("viewer.resetCamera")}
+          className="p-1.5 rounded-lg bg-gray-900/85 text-gray-300 hover:text-white hover:bg-gray-800 transition backdrop-blur-md shadow-sm"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Selector de color de filamento (en modo expandido) */}
+      {!compact && (
+        <div
+          className="absolute bottom-3 left-3 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-900/85 backdrop-blur-md shadow-sm"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span className="text-[11px] text-gray-400 mr-1">{t("viewer.filament")}</span>
+          {filamentColors.map((item) => (
+            <button
+              key={item.hex}
+              type="button"
+              onClick={() => setColor(item.hex)}
+              title={item.name}
+              className={`w-4 h-4 rounded-full transition transform ${
+                color === item.hex
+                  ? "scale-125 ring-2 ring-white ring-offset-1 ring-offset-gray-950"
+                  : "opacity-75 hover:opacity-100"
+              }`}
+              style={{ backgroundColor: item.hex }}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Ayuda de controles orbitales */}
+      {!compact && (
+        <div className="absolute bottom-3 right-3 z-10 hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-gray-900/75 text-[10px] text-gray-400 pointer-events-none">
+          <span>{t("viewer.leftClickRotate")}</span>
+          <span>·</span>
+          <span>{t("viewer.scrollZoom")}</span>
+        </div>
+      )}
+
+      {/* Lienzo Three.js con fondo oscuro sólido liso (#030712), Suspense y Auto-Rotación */}
+      <Canvas
+        shadows
+        camera={{ position: [3.0, 2.2, 3.5], fov: 40 }}
+        gl={{ antialias: true, preserveDrawingBuffer: true }}
+      >
+        <color attach="background" args={["#030712"]} />
+        <ambientLight intensity={0.85} />
+        <directionalLight
+          position={[6, 10, 6]}
+          intensity={1.5}
+          castShadow
+          shadow-mapSize={[1024, 1024]}
+        />
+        <directionalLight position={[-6, 4, -5]} intensity={0.7} color="#38bdf8" />
+        <pointLight position={[0, -4, 3]} intensity={0.4} color="#818cf8" />
+
+        <Suspense fallback={<MeshLoadingFallback />}>
+          <SuspendedMesh
+            resource={geometryResource}
+            color={color}
+            wireframe={wireframe}
+          />
+        </Suspense>
+
+        <OrbitControls
+          ref={controlsRef}
+          makeDefault
+          enableDamping
+          dampingFactor={0.05}
+          autoRotate={rotate}
+          autoRotateSpeed={1.5}
+          minDistance={1.5}
+          maxDistance={10}
+        />
+      </Canvas>
+    </div>
+  );
+}

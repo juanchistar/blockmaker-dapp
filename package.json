@@ -1,0 +1,11 @@
+{
+  "name": "blockmaker-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BlockMaker - Decentralized 3D Files Marketplace on Soneium",
+  "scripts": {
+    "compile": "npm --prefix contracts run compile",
+    "test": "npm --prefix contracts run test",
+    "dev": "npm --prefix frontend run dev"
+  }
+}

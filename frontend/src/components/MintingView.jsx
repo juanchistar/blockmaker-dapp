@@ -1,0 +1,900 @@
+import React, { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import imageCompression from "browser-image-compression";
+import {
+  useAccount,
+  useWriteContract,
+  usePublicClient,
+} from "wagmi";
+import { parseEther } from "viem";
+import toast from "react-hot-toast";
+import {
+  Upload,
+  FileCode2,
+  CheckCircle2,
+  Sparkles,
+  ExternalLink,
+  AlertCircle,
+  Wand2,
+  Cpu,
+  ImagePlus,
+  X,
+  Box,
+  Camera,
+  Loader2,
+} from "lucide-react";
+import ModelViewer from "./ModelViewer";
+import {
+  uploadDesignToIPFS,
+  validate3DFile,
+  validatePhotoFile,
+} from "../services/pinataService";
+import { createSampleStlFile } from "../utils/stlGenerator";
+import {
+  CONTRACT_ADDRESS,
+  DESIGN_REGISTRY_ABI,
+  isValidContractAddress,
+} from "../config/contract";
+import { soneiumMinato } from "../config/wagmi";
+
+export default function MintingView({
+  contractAddress = CONTRACT_ADDRESS,
+  onDesignMinted,
+}) {
+  const { t } = useTranslation();
+  const isContractDeployed = isValidContractAddress(contractAddress);
+  const { address, isConnected } = useAccount();
+  const publicClient = usePublicClient({ chainId: soneiumMinato.id });
+
+  const [file, setFile] = useState(null);
+  const [fileFormat, setFileFormat] = useState("STL");
+  const [isDragging, setIsDragging] = useState(false);
+
+  // Estado para fotos reales del producto impreso
+  const [photoFiles, setPhotoFiles] = useState([]);
+  const [photoPreviews, setPhotoPreviews] = useState([]);
+  const [previewTab, setPreviewTab] = useState("3d"); // "3d" | "photos"
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [isCompressingPhotos, setIsCompressingPhotos] = useState(false);
+
+  const [title, setTitle] = useState("");
+  const [author, setAuthor] = useState("");
+  const [category, setCategory] = useState("");
+  const [description, setDescription] = useState("");
+  const [priceEth, setPriceEth] = useState("0.02");
+  const [initialSupply, setInitialSupply] = useState("10");
+  const [royaltyPercent, setRoyaltyPercent] = useState("5");
+
+  const [statusMessage, setStatusMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [isMinting, setIsMinting] = useState(false);
+  const [txHash, setTxHash] = useState("");
+  const [isConfirmed, setIsConfirmed] = useState(false);
+  const [ipfsResult, setIpfsResult] = useState(null);
+
+  const { writeContractAsync, error: contractError } = useWriteContract();
+
+  // Autocompletar dirección de wallet como autor si está conectada
+  useEffect(() => {
+    if (address && !author) {
+      setAuthor(`${address.slice(0, 6)}...${address.slice(-4)}`);
+    }
+  }, [address, author]);
+
+  // Generar URLs de vista previa para las fotos seleccionadas
+  useEffect(() => {
+    const urls = photoFiles.map((f) => URL.createObjectURL(f));
+    setPhotoPreviews(urls);
+    return () => {
+      urls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [photoFiles]);
+
+  const handleFileChange = (selectedFile) => {
+    setErrorMessage("");
+    setIpfsResult(null);
+    if (!selectedFile) return;
+
+    try {
+      const ext = validate3DFile(selectedFile);
+      setFile(selectedFile);
+      setFileFormat(ext);
+      setPreviewTab("3d");
+
+      const cleanName = selectedFile.name
+        .replace(/\.[^/.]+$/, "")
+        .replace(/[-_+]/g, " ");
+      setTitle(cleanName);
+    } catch (err) {
+      setErrorMessage(err.message);
+    }
+  };
+
+  const handlePhotoSelect = async (selectedList) => {
+    setErrorMessage("");
+    if (!selectedList || selectedList.length === 0) return;
+
+    try {
+      const incoming = Array.from(selectedList);
+      // Validar tipos de archivos
+      incoming.forEach((img) => validatePhotoFile(img));
+
+      setIsCompressingPhotos(true);
+      const compressingToastId = toast.loading(
+        t("upload.compressingToast")
+      );
+
+      const compressionOptions = {
+        maxSizeMB: 1, // Tamaño máximo de 1 MB (1024 KB)
+        maxWidthOrHeight: 1920,
+        useWebWorker: true,
+      };
+
+      const compressedFiles = await Promise.all(
+        incoming.map(async (imgFile) => {
+          const originalSizeKb = (imgFile.size / 1024).toFixed(2);
+          console.log(
+            `[Compresión de Imagen] Archivo: "${imgFile.name}" | Peso original: ${originalSizeKb} KB (${imgFile.size} bytes)`
+          );
+
+          try {
+            const compressedBlob = await imageCompression(
+              imgFile,
+              compressionOptions
+            );
+            const finalFile = new File([compressedBlob], imgFile.name, {
+              type: compressedBlob.type || imgFile.type,
+              lastModified: Date.now(),
+            });
+
+            const compressedSizeKb = (finalFile.size / 1024).toFixed(2);
+            const reduction = (
+              ((imgFile.size - finalFile.size) / imgFile.size) *
+              100
+            ).toFixed(1);
+
+            console.log(
+              `[Compresión de Imagen] Archivo: "${imgFile.name}" | Peso resultante: ${compressedSizeKb} KB (${finalFile.size} bytes) | Reducción: ${reduction}%`
+            );
+
+            return finalFile;
+          } catch (compErr) {
+            console.warn(
+              `[Compresión de Imagen] Error al comprimir "${imgFile.name}", se utilizará el archivo original:`,
+              compErr
+            );
+            console.log(
+              `[Compresión de Imagen] Peso resultante (sin cambios): ${originalSizeKb} KB`
+            );
+            return imgFile;
+          }
+        })
+      );
+
+      toast.dismiss(compressingToastId);
+      toast.success(t("upload.compressedToast"), {
+        icon: "⚡",
+      });
+
+      setPhotoFiles((prev) => {
+        const combined = [...prev, ...compressedFiles].slice(0, 4);
+        return combined;
+      });
+    } catch (err) {
+      setErrorMessage(err.message);
+      toast.error(err.message);
+    } finally {
+      setIsCompressingPhotos(false);
+    }
+  };
+
+  const handleRemovePhoto = (index) => {
+    setPhotoFiles((prev) => prev.filter((_, i) => i !== index));
+    if (activePhotoIndex >= index && activePhotoIndex > 0) {
+      setActivePhotoIndex((prev) => prev - 1);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const droppedFile = e.dataTransfer?.files?.[0];
+    if (droppedFile) {
+      handleFileChange(droppedFile);
+    }
+  };
+
+  const handleLoadSampleStl = () => {
+    const sampleFile = createSampleStlFile(
+      "octaCrystal",
+      "soneium_octa_crystal.stl"
+    );
+    handleFileChange(sampleFile);
+    setTitle("Cristal Octaédrico Soneium");
+    if (!author) setAuthor(address || "BlockMaker_Creator");
+    setDescription(
+      "Modelo 3D STL generado para validación de subida a IPFS (Pinata) y registro ERC-1155 en Soneium Minato."
+    );
+  };
+
+  const handleUploadAndMint = async (e) => {
+    e.preventDefault();
+    setErrorMessage("");
+    setStatusMessage("");
+    setIsConfirmed(false);
+    setTxHash("");
+
+    if (!file) {
+      setErrorMessage(t("mint.errors.noFile"));
+      toast.error(t("mint.errors.noFile"));
+      return;
+    }
+    if (photoFiles.length === 0) {
+      setErrorMessage(t("upload.photoRequired"));
+      toast.error(t("upload.photoRequired"));
+      return;
+    }
+    if (!title.trim() || !author.trim()) {
+      setErrorMessage(t("mint.errors.noTitle"));
+      toast.error(t("mint.errors.noTitle"));
+      return;
+    }
+
+    if (!category || category === "") {
+      setErrorMessage(t("mint.errors.noCategory"));
+      toast.error(t("mint.errors.noCategory"));
+      return;
+    }
+
+    if (!description || description.trim().length < 50) {
+      setErrorMessage(t("mint.errors.shortDescription"));
+      toast.error(t("mint.errors.shortDescription"));
+      return;
+    }
+
+    const toastId = toast.loading(t("mint.waitingConfirmation"));
+    setIsMinting(true);
+
+    try {
+      // Fase 2: Subir archivo 3D + fotos reales a Pinata, generar JSON de metadatos y subir JSON a IPFS
+      const result = await uploadDesignToIPFS({
+        file,
+        photoFiles,
+        title,
+        author,
+        description,
+        category,
+        onStatusChange: (msg) => {
+          setStatusMessage(msg);
+          toast.loading(msg, { id: toastId });
+        },
+      });
+
+      setIpfsResult(result);
+
+      // Fase 1 + 3: Si el contrato está desplegado y la wallet conectada, acuñar en Soneium Minato
+      if (isContractDeployed && isConnected) {
+        setStatusMessage(t("mint.waitingWallet"));
+        toast.loading(t("mint.waitingConfirmation"), { id: toastId });
+
+        const royaltyBps = Math.round((parseFloat(royaltyPercent) || 5) * 100);
+        const hash = await writeContractAsync({
+          address: contractAddress,
+          abi: DESIGN_REGISTRY_ABI,
+          functionName: "createDesign",
+          args: [
+            result.metadataUri,
+            parseEther(priceEth || "0.02"),
+            BigInt(parseInt(initialSupply, 10) || 1),
+            royaltyBps,
+          ],
+        });
+
+        setTxHash(hash);
+        setStatusMessage(t("mint.txSent"));
+        toast.loading(t("mint.miningBlock"), { id: toastId });
+
+        if (publicClient) {
+          await publicClient.waitForTransactionReceipt({ hash });
+        }
+
+        setIsConfirmed(true);
+        setStatusMessage(t("mint.success"));
+        toast.success(t("mint.txSuccess"), { id: toastId });
+      } else {
+        setStatusMessage(t("mint.ipfsPinnedOnly"));
+        toast.success(t("mint.txSuccess"), { id: toastId });
+      }
+
+      // Agregar al catálogo local para visualización y descarga inmediata en el Marketplace
+      if (onDesignMinted) {
+        onDesignMinted({
+          tokenId: Date.now(),
+          title: title.trim(),
+          author: author.trim(),
+          creatorAddress: address || "",
+          description:
+            description.trim() ||
+            "Diseño 3D subido a Pinata IPFS desde BlockMaker Studio.",
+          priceEth: priceEth || "0.02",
+          royaltyBps: Math.round((parseFloat(royaltyPercent) || 5) * 100),
+          totalMinted: parseInt(initialSupply, 10) || 1,
+          format: result.format,
+          fileSize: file.size || 0,
+          licenseType: "ERC-1155",
+          category,
+          trending: true,
+          originalFileName: file.name,
+          modelCid: result.modelCid,
+          modelFile: file,
+          modelUrl: result.modelGatewayUrl,
+          photos:
+            result.photoGatewayUrls?.length > 0
+              ? result.photoGatewayUrls
+              : photoPreviews,
+          metadataUri: result.metadataUri,
+          color: "#6366F1",
+          isDemo: !isContractDeployed,
+          ownedByCurrentUser: true,
+        });
+      }
+    } catch (err) {
+      console.error("Error durante el Minting:", err);
+      setErrorMessage(
+        err.shortMessage || err.message || t("mint.txCancelled")
+      );
+      toast.error(t("mint.txCancelled"), { id: toastId });
+    } finally {
+      setIsMinting(false);
+    }
+  };
+
+  const numericPrice = parseFloat(priceEth) || 0;
+  const creatorNet = (numericPrice * 0.975).toFixed(4);
+  const blockMakerFee = (numericPrice * 0.025).toFixed(4);
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      {/* Columna Izquierda: Formulario de Subida a Pinata y Acuñación ERC-1155 */}
+      <div className="lg:col-span-7 rounded-3xl bg-gray-900 p-6 sm:p-8 shadow-xl space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2">
+          <div>
+            <h2 className="text-xl font-bold text-white flex items-center gap-2">
+              <Cpu className="w-5 h-5 text-indigo-400" />
+              <span>{t("mint.studioTitle")}</span>
+            </h2>
+            <p className="text-xs text-gray-400 mt-1">
+              {t("mint.studioSubtitle")}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleLoadSampleStl}
+            className="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 text-xs font-medium transition flex items-center gap-1.5"
+          >
+            <Wand2 className="w-3.5 h-3.5" />
+            <span>{t("upload.loadSample")}</span>
+          </button>
+        </div>
+
+        <form onSubmit={handleUploadAndMint} className="space-y-5">
+          {/* 1. Dropzone de Archivo 3D con soporte Click + Drag & Drop */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
+              {t("upload.title")}
+            </label>
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(false);
+              }}
+              onDrop={handleDrop}
+              className={`flex flex-col items-center justify-center w-full h-32 rounded-2xl border-2 border-dashed transition cursor-pointer p-4 text-center ${
+                isDragging
+                  ? "border-indigo-400 bg-indigo-950/40"
+                  : "border-slate-700 hover:border-indigo-500 bg-slate-900/60 hover:bg-slate-900/90"
+              }`}
+            >
+              <Upload className="w-6 h-6 text-indigo-400 mb-1.5" />
+              {file ? (
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-emerald-400">
+                    {file.name}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {(file.size / 1024).toFixed(1)} KB · {t("upload.format")} .{fileFormat} · {t("upload.previewing")}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-0.5">
+                  <p className="text-sm font-medium text-slate-200">
+                    {t("upload.dropzone")}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {t("upload.dropzoneHint")}
+                  </p>
+                </div>
+              )}
+              <input
+                type="file"
+                accept=".stl,.3mf,.scad"
+                onClick={(e) => {
+                  e.target.value = "";
+                }}
+                onChange={(e) => handleFileChange(e.target.files?.[0])}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          {/* 2. Carga de Fotos Reales del Producto Impreso */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                {t("upload.photosTitle")}
+              </label>
+              <span
+                className={`text-[11px] font-medium ${
+                  photoFiles.length === 0 ? "text-amber-400" : "text-emerald-400"
+                }`}
+              >
+                {t("upload.photosCount", { count: photoFiles.length })}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {photoPreviews.map((url, idx) => (
+                <div
+                  key={url}
+                  onClick={() => {
+                    setActivePhotoIndex(idx);
+                    setPreviewTab("photos");
+                  }}
+                  className="relative h-24 rounded-xl overflow-hidden border border-slate-700 group cursor-pointer bg-slate-900"
+                >
+                  <img
+                    src={url}
+                    alt={t("upload.photoN", { n: idx + 1 })}
+                    className="w-full h-full object-cover group-hover:scale-105 transition"
+                  />
+                  <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-[10px] text-white">
+                    {idx === 0 ? t("upload.cover") : t("upload.photoN", { n: idx + 1 })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemovePhoto(idx);
+                    }}
+                    className="absolute top-1 right-1 p-1 rounded-full bg-rose-600/90 text-white hover:bg-rose-500 transition"
+                    title={t("upload.removePhoto")}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+
+              {photoFiles.length < 4 && (
+                <label
+                  className={`flex flex-col items-center justify-center h-24 rounded-xl border-2 border-dashed border-slate-700 hover:border-cyan-500 bg-slate-900/50 hover:bg-slate-900 transition p-2 text-center ${
+                    isCompressingPhotos
+                      ? "opacity-60 cursor-wait pointer-events-none"
+                      : "cursor-pointer"
+                  }`}
+                >
+                  {isCompressingPhotos ? (
+                    <>
+                      <Loader2 className="w-5 h-5 text-cyan-400 mb-1 animate-spin" />
+                      <span className="text-[11px] font-medium text-slate-300">
+                        {t("upload.compressing")}
+                      </span>
+                      <span className="text-[10px] text-cyan-400">
+                        {t("upload.compressingHint")}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <ImagePlus className="w-5 h-5 text-cyan-400 mb-1" />
+                      <span className="text-[11px] font-medium text-slate-300">
+                        {t("upload.addPhoto")}
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        {t("upload.photoFormats")}
+                      </span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    multiple
+                    disabled={isCompressingPhotos}
+                    onClick={(e) => {
+                      e.target.value = "";
+                    }}
+                    onChange={(e) => handlePhotoSelect(e.target.files)}
+                    className="hidden"
+                  />
+                </label>
+              )}
+            </div>
+
+            {photoFiles.length === 0 && (
+              <p className="text-[11px] text-amber-400 mt-2 flex items-center gap-1.5">
+                <span>⚠️</span>
+                <span>{t("upload.photoRequired")}</span>
+              </p>
+            )}
+          </div>
+
+          {/* Título, Autor y Categoría */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {t("mint.designTitle")}
+              </label>
+              <input
+                type="text"
+                required
+                placeholder={t("mint.designTitlePlaceholder")}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {t("mint.author")}
+              </label>
+              <input
+                type="text"
+                required
+                placeholder={t("mint.authorPlaceholder")}
+                value={author}
+                onChange={(e) => setAuthor(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {t("mint.category")}
+              </label>
+              <select
+                required
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
+              >
+                <option value="" disabled hidden>
+                  {t("mint.selectCategory")}
+                </option>
+                <option value="Hogar">{t("mint.categories.home")}</option>
+                <option value="Juguetes y juegos">{t("mint.categories.toys")}</option>
+                <option value="Herramientas">{t("mint.categories.tools")}</option>
+                <option value="Pasatiempo y DIY">{t("mint.categories.diy")}</option>
+                <option value="Arte">{t("mint.categories.art")}</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Descripción */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-medium text-slate-300">
+                {t("mint.description")}
+              </label>
+              <span
+                className={`text-[10px] font-mono ${
+                  description.trim().length < 50
+                    ? "text-amber-400"
+                    : "text-emerald-400"
+                }`}
+              >
+                {t("mint.minChars", { count: description.trim().length })}
+              </span>
+            </div>
+            <textarea
+              rows={3}
+              required
+              placeholder={t("mint.descriptionPlaceholder")}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          {/* Parámetros Económicos (ERC-1155 & ERC-2981) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {t("mint.price")}
+              </label>
+              <input
+                type="number"
+                step="0.001"
+                min="0.0001"
+                required
+                value={priceEth}
+                onChange={(e) => setPriceEth(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {t("mint.supply")}
+              </label>
+              <input
+                type="number"
+                min="1"
+                required
+                value={initialSupply}
+                onChange={(e) => setInitialSupply(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {t("mint.royalties")}
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                max="20"
+                required
+                value={royaltyPercent}
+                onChange={(e) => setRoyaltyPercent(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          {/* Resumen de Regla de Negocio 2.5% / 97.5% */}
+          <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-1.5 text-xs">
+            <div className="font-semibold text-slate-200 mb-1">
+              {t("mint.feeSplitTitle")}
+            </div>
+            <div className="flex justify-between text-emerald-400">
+              <span>{t("mint.creatorShareLabel")}</span>
+              <span className="font-mono font-semibold">{creatorNet} ETH</span>
+            </div>
+            <div className="flex justify-between text-indigo-400">
+              <span>{t("mint.marketplaceFeeLabel")}</span>
+              <span className="font-mono font-semibold">{blockMakerFee} ETH</span>
+            </div>
+          </div>
+
+          {/* Mensajes de Error o Progreso */}
+          {(errorMessage || contractError) && (
+            <div className="p-4 rounded-2xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+              <span>
+                {errorMessage ||
+                  contractError?.shortMessage ||
+                  contractError?.message}
+              </span>
+            </div>
+          )}
+
+          {statusMessage && (
+            <div className="p-4 rounded-2xl bg-indigo-950/60 border border-indigo-500/40 text-indigo-200 text-xs flex items-center gap-2.5">
+              <Sparkles className="w-4 h-4 shrink-0 text-indigo-400 animate-pulse" />
+              <span>{statusMessage}</span>
+            </div>
+          )}
+
+          {/* Resultado de IPFS Pinata */}
+          {ipfsResult && (
+            <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500/40 text-xs space-y-2">
+              <div className="flex items-center gap-2 text-emerald-300 font-semibold">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{t("mint.ipfsSuccessTitle")}</span>
+              </div>
+              <div className="space-y-1 text-slate-300 font-mono text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {t("mint.modelCidLabel")} {ipfsResult.modelCid}
+                  </span>
+                  <a
+                    href={ipfsResult.modelGatewayUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0"
+                  >
+                    <span>{t("mint.viewOnIpfs")}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+                {ipfsResult.photoUris?.length > 0 && (
+                  <div className="text-cyan-300">
+                    {t("mint.photosPinned", { count: ipfsResult.photoUris.length })}
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {t("mint.metadataUriLabel")} {ipfsResult.metadataUri}
+                  </span>
+                  <a
+                    href={ipfsResult.metadataGatewayUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0"
+                  >
+                    <span>{t("mint.viewJson")}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {isConfirmed && txHash && (
+            <div className="p-4 rounded-2xl bg-emerald-950/60 border border-emerald-400 text-emerald-200 text-xs">
+              {t("mint.onChainConfirmed", { hash: txHash })}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={isMinting || photoFiles.length === 0}
+            className={`w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-semibold text-sm shadow-xl shadow-indigo-600/25 transition flex items-center justify-center gap-2.5 ${
+              isMinting || photoFiles.length === 0
+                ? "opacity-50 cursor-not-allowed"
+                : ""
+            }`}
+          >
+            {isMinting ? (
+              <>
+                <svg
+                  className="animate-spin h-4 w-4 text-white shrink-0"
+                  xmlns="http://www.w3.org/2000/svg"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                  />
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                  />
+                </svg>
+                <span>{t("mint.minting")}</span>
+              </>
+            ) : (
+              <>
+                <FileCode2 className="w-4 h-4" />
+                <span>{t("mint.submit")}</span>
+              </>
+            )}
+          </button>
+        </form>
+      </div>
+
+      {/* Columna Derecha: Previsualización Híbrida (3D Interactivo + Fotos Reales) */}
+      <div className="lg:col-span-5 space-y-4">
+        <div className="rounded-3xl bg-gray-900 p-6 shadow-xl space-y-4 lg:sticky lg:top-24">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-white">
+                {t("mint.previewTitle")}
+              </h3>
+              <p className="text-xs text-emerald-400 font-medium">
+                {file
+                  ? t("mint.previewFileLoaded", {
+                      name: file.name,
+                      size: (file.size / 1024).toFixed(1),
+                    })
+                  : t("mint.previewDemoHint")}
+              </p>
+            </div>
+
+            {/* Selector entre Visor 3D y Fotos Reales */}
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-gray-950 text-xs">
+              <button
+                type="button"
+                onClick={() => setPreviewTab("3d")}
+                className={`px-2.5 py-1 rounded-lg font-medium transition flex items-center gap-1 ${
+                  previewTab === "3d"
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <Box className="w-3.5 h-3.5" />
+                <span>3D</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewTab("photos")}
+                className={`px-2.5 py-1 rounded-lg font-medium transition flex items-center gap-1 ${
+                  previewTab === "photos"
+                    ? "bg-cyan-600 text-white"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>{t("mint.tabPhotos", { count: photoPreviews.length })}</span>
+              </button>
+            </div>
+          </div>
+
+          {previewTab === "3d" ? (
+            <ModelViewer
+              modelFile={file}
+              modelUrl={ipfsResult?.modelGatewayUrl}
+              presetFallback="torusKnot"
+              initialColor="#6366F1"
+              compact={false}
+              heightClass="h-[460px] sm:h-[500px]"
+            />
+          ) : photoPreviews.length > 0 ? (
+            <div className="space-y-3">
+              <div className="relative h-[400px] sm:h-[440px] w-full rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 flex items-center justify-center">
+                <img
+                  src={photoPreviews[activePhotoIndex] || photoPreviews[0]}
+                  alt="Vista previa foto real"
+                  className="max-h-full max-w-full object-contain"
+                />
+                <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/75 border border-slate-700 text-[11px] text-cyan-300">
+                  {t("mint.realPhotoBadge", {
+                    current: activePhotoIndex + 1,
+                    total: photoPreviews.length,
+                  })}
+                </span>
+              </div>
+              {photoPreviews.length > 1 && (
+                <div className="flex items-center gap-2 justify-center">
+                  {photoPreviews.map((thumb, i) => (
+                    <button
+                      key={thumb}
+                      type="button"
+                      onClick={() => setActivePhotoIndex(i)}
+                      className={`w-14 h-14 rounded-lg overflow-hidden border-2 transition ${
+                        i === activePhotoIndex
+                          ? "border-cyan-400 scale-105"
+                          : "border-slate-700 opacity-60 hover:opacity-100"
+                      }`}
+                    >
+                      <img
+                        src={thumb}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="h-[460px] sm:h-[500px] rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col items-center justify-center p-6 text-center space-y-2">
+              <Camera className="w-8 h-8 text-slate-500" />
+              <p className="text-sm font-medium text-slate-300">
+                {t("mint.noPhotosYetTitle")}
+              </p>
+              <p className="text-xs text-slate-500 max-w-xs">
+                {t("mint.noPhotosYetHint")}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
