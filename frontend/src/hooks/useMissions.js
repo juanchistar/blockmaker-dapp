@@ -7,6 +7,11 @@ import {
   isValidContractAddress,
 } from "../config/contract";
 import { soneiumMinato } from "../config/wagmi";
+import {
+  getInspectedModels,
+  getCreatorMaxDownloads,
+  checkCreatorOnChainSales,
+} from "../services/questsTracker";
 
 export const INITIAL_MISSIONS = [
   // 1. Actividad Diaria
@@ -160,8 +165,13 @@ export const INITIAL_MISSIONS = [
   },
 ];
 
-const STORAGE_KEY_QUESTS = "blockmaker_quests";
-const STORAGE_KEY_CHECKIN = "blockmaker_last_checkin";
+export function getQuestsStorageKey(walletAddress) {
+  return `blockmaker_quests_${(walletAddress || "guest").toLowerCase()}`;
+}
+
+export function getCheckinStorageKey(walletAddress) {
+  return `blockmaker_last_checkin_${(walletAddress || "guest").toLowerCase()}`;
+}
 
 /**
  * Retorna las clases de Tailwind correspondientes a cada categoría de misión
@@ -202,14 +212,62 @@ export function getCategoryBadge(category) {
 }
 
 /**
+ * Carga o inicializa las misiones para una wallet específica
+ */
+function loadMissionsForWallet(walletAddress) {
+  if (typeof window === "undefined") return INITIAL_MISSIONS;
+
+  const today = new Date().toDateString();
+  const questsKey = getQuestsStorageKey(walletAddress);
+  const checkinKey = getCheckinStorageKey(walletAddress);
+
+  let loadedQuests = INITIAL_MISSIONS;
+
+  try {
+    const savedQuests = localStorage.getItem(questsKey);
+    if (savedQuests) {
+      loadedQuests = JSON.parse(savedQuests);
+
+      // Sincronizar automáticamente nuevas misiones
+      const savedIds = new Set(loadedQuests.map((m) => m.id));
+      INITIAL_MISSIONS.forEach((im) => {
+        if (!savedIds.has(im.id)) {
+          loadedQuests.push(im);
+        } else {
+          loadedQuests = loadedQuests.map((m) =>
+            m.id === im.id
+              ? {
+                  ...m,
+                  points: im.points,
+                  categoryKey: im.categoryKey || m.categoryKey,
+                  titleKey: im.titleKey || m.titleKey,
+                  status:
+                    m.id === 6 && !m.isCompleted ? "Pendiente" : m.status,
+                }
+              : m
+          );
+        }
+      });
+    }
+
+    // Reset diario de Check-in para esta wallet
+    const lastCheckin = localStorage.getItem(checkinKey);
+    if (lastCheckin !== today) {
+      loadedQuests = loadedQuests.map((m) =>
+        m.id === 8 ? { ...m, isCompleted: false, status: "Reclamar" } : m
+      );
+    }
+
+    localStorage.setItem(questsKey, JSON.stringify(loadedQuests));
+  } catch (e) {
+    console.error("Error al procesar misiones por wallet:", e);
+  }
+
+  return loadedQuests;
+}
+
+/**
  * Custom Hook: useMissions
- * Maneja el estado, persistencia en localStorage, reset diario y validaciones
- * (tanto Off-Chain como On-Chain vía ERC-1155) para las misiones de BlockMaker.
- *
- * @param {Object} params
- * @param {Array} params.creatorModels - Modelos publicados por el creador en el catálogo
- * @param {Array} params.allModels - Catálogo global de modelos para consultas on-chain
- * @param {string} params.contractAddress - Dirección del contrato DesignRegistry3D
  */
 export function useMissions({
   creatorModels = [],
@@ -222,66 +280,133 @@ export function useMissions({
   const [isValidatingOnChain, setIsValidatingOnChain] = useState(false);
   const [verifyingMissionId, setVerifyingMissionId] = useState(null);
 
-  // 1. Inicialización Persistente de Misiones desde localStorage con reset diario
-  const [missions, setMissions] = useState(() => {
-    const today = new Date().toDateString();
-    let loadedQuests = INITIAL_MISSIONS;
+  // Métricas reactivas de progreso
+  const [inspectedCount, setInspectedCount] = useState(() =>
+    getInspectedModels(connectedAccount).length
+  );
+  const [maxDownloadsCount, setMaxDownloadsCount] = useState(() =>
+    getCreatorMaxDownloads(connectedAccount, creatorModels)
+  );
 
-    try {
-      const savedQuests = localStorage.getItem(STORAGE_KEY_QUESTS);
-      if (savedQuests) {
-        loadedQuests = JSON.parse(savedQuests);
+  // 1. Estado persistente de misiones indexado por wallet
+  const [missions, setMissions] = useState(() =>
+    loadMissionsForWallet(connectedAccount)
+  );
 
-        // Sincronizar automáticamente nuevas misiones y rebalanceos
-        const savedIds = new Set(loadedQuests.map((m) => m.id));
-        INITIAL_MISSIONS.forEach((im) => {
-          if (!savedIds.has(im.id)) {
-            loadedQuests.push(im);
-          } else {
-            loadedQuests = loadedQuests.map((m) =>
-              m.id === im.id
-                ? {
-                    ...m,
-                    points: im.points,
-                    categoryKey: im.categoryKey || m.categoryKey,
-                    titleKey: im.titleKey || m.titleKey,
-                    // Si la misión 6 de X estaba como 'Próximamente', activarla como 'Pendiente'
-                    status:
-                      m.id === 6 && !m.isCompleted
-                        ? "Pendiente"
-                        : m.status,
-                  }
-                : m
-            );
-          }
-        });
-      }
+  // 2. Al cambiar la wallet conectada, recargar el progreso específico de esa wallet
+  useEffect(() => {
+    const updatedMissions = loadMissionsForWallet(connectedAccount);
+    setMissions(updatedMissions);
+    setInspectedCount(getInspectedModels(connectedAccount).length);
+    setMaxDownloadsCount(getCreatorMaxDownloads(connectedAccount, creatorModels));
+  }, [connectedAccount]);
 
-      // Verificación de "Nuevo Día" para Check-in Diario (id: 8)
-      const lastCheckin = localStorage.getItem(STORAGE_KEY_CHECKIN);
-      if (lastCheckin !== today) {
-        loadedQuests = loadedQuests.map((m) =>
-          m.id === 8 ? { ...m, isCompleted: false, status: "Reclamar" } : m
-        );
-      }
-      localStorage.setItem(STORAGE_KEY_QUESTS, JSON.stringify(loadedQuests));
-    } catch (e) {
-      console.error("Error al procesar blockmaker_quests o last_checkin:", e);
-    }
+  // 3. Escuchar eventos de interacción 3D y descargas en tiempo real
+  useEffect(() => {
+    const handleInspectedEvent = () => {
+      setInspectedCount(getInspectedModels(connectedAccount).length);
+    };
 
-    return loadedQuests;
-  });
+    const handleDownloadEvent = () => {
+      setMaxDownloadsCount(getCreatorMaxDownloads(connectedAccount, creatorModels));
+    };
 
-  // 2. Guardado Automático en localStorage cada vez que cambia el estado
+    window.addEventListener("blockmaker_model_inspected", handleInspectedEvent);
+    window.addEventListener("blockmaker_download_recorded", handleDownloadEvent);
+
+    return () => {
+      window.removeEventListener("blockmaker_model_inspected", handleInspectedEvent);
+      window.removeEventListener("blockmaker_download_recorded", handleDownloadEvent);
+    };
+  }, [connectedAccount, creatorModels]);
+
+  // 4. Guardar automáticamente en localStorage cuando cambia el estado de missions
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_QUESTS, JSON.stringify(missions));
+      const key = getQuestsStorageKey(connectedAccount);
+      localStorage.setItem(key, JSON.stringify(missions));
     } catch (e) {
-      console.error("Error al guardar blockmaker_quests en localStorage:", e);
+      console.error("Error al guardar quests en localStorage:", e);
     }
-  }, [missions]);
+  }, [missions, connectedAccount]);
 
-  // 3. Cálculo Dinámico de Puntos Totales y Progreso
+  // Helper interno para marcar una misión como completada
+  const completeMission = useCallback(
+    (id, customToast = null) => {
+      setMissions((prev) => {
+        const target = prev.find((m) => m.id === id);
+        if (!target || target.isCompleted) return prev;
+
+        const updated = prev.map((m) =>
+          m.id === id ? { ...m, isCompleted: true, status: "Completada" } : m
+        );
+
+        try {
+          const key = getQuestsStorageKey(connectedAccount);
+          localStorage.setItem(key, JSON.stringify(updated));
+        } catch (err) {
+          console.error("Error al persistir misión completada:", err);
+        }
+
+        if (customToast) {
+          toast.success(customToast, { icon: "🎉" });
+        } else {
+          toast.success(
+            `¡Misión "${target.title}" completada! +${target.points} pts`,
+            { icon: "🎉" }
+          );
+        }
+
+        return updated;
+      });
+    },
+    [connectedAccount]
+  );
+
+  // 5. Auto-verificación de Minteo: Si creatorModels.length > 0, completa la misión id: 3
+  useEffect(() => {
+    if (creatorModels && creatorModels.length > 0) {
+      const mintMission = missions.find((m) => m.id === 3);
+      if (mintMission && !mintMission.isCompleted) {
+        completeMission(3, "¡Primer modelo acuñado en Soneium Minato! +100 pts");
+      }
+    }
+  }, [creatorModels, missions, completeMission]);
+
+  // 6. Enriquecer las misiones con su progreso dinámico (1/3, 2/3, 3/3, etc.)
+  const enrichedMissions = useMemo(() => {
+    return missions.map((m) => {
+      // Misión 5: Inspeccionar 3 modelos en el visor 3D
+      if (m.id === 5) {
+        const current = Math.min(inspectedCount, 3);
+        return {
+          ...m,
+          progress: {
+            current,
+            target: 3,
+            label: `${current}/3`,
+          },
+        };
+      }
+
+      // Misión 10: Tu diseño superó las 5 descargas
+      if (m.id === 10) {
+        const current = Math.min(maxDownloadsCount, 5);
+        return {
+          ...m,
+          progress: {
+            current,
+            target: 5,
+            label: `${current}/5`,
+          },
+        };
+      }
+
+      return m;
+    });
+  }, [missions, inspectedCount, maxDownloadsCount]);
+
+  // 7. Cálculo Dinámico de Puntos Totales y Progreso
   const totalPoints = useMemo(() => {
     return missions
       .filter((m) => m.isCompleted)
@@ -296,59 +421,11 @@ export function useMissions({
     (completedMissionsCount / missions.length) * 100
   );
 
-  // Helper interno para marcar una misión como completada
-  const completeMission = useCallback((id, customToast = null) => {
-    setMissions((prev) => {
-      const target = prev.find((m) => m.id === id);
-      if (!target || target.isCompleted) return prev;
-
-      const updated = prev.map((m) =>
-        m.id === id ? { ...m, isCompleted: true, status: "Completada" } : m
-      );
-
-      try {
-        localStorage.setItem(STORAGE_KEY_QUESTS, JSON.stringify(updated));
-      } catch (err) {
-        console.error("Error al persistir misión completada:", err);
-      }
-
-      if (customToast) {
-        toast.success(customToast, { icon: "🎉" });
-      } else {
-        toast.success(
-          `¡Misión "${target.title}" completada! +${target.points} pts`,
-          { icon: "🎉" }
-        );
-      }
-
-      return updated;
-    });
-  }, []);
-
-  // 4. Auto-verificación de Minteo: Si creatorModels.length > 0, completa la misión id: 3
-  useEffect(() => {
-    if (creatorModels && creatorModels.length > 0) {
-      const mintMission = missions.find((m) => m.id === 3);
-      if (mintMission && !mintMission.isCompleted) {
-        completeMission(3);
-      }
-    }
-  }, [creatorModels, missions, completeMission]);
-
-  // =========================================================================
-  // FUNCIONES PARA VALIDACIÓN ON-CHAIN (Lectura de Balances ERC-1155)
-  // =========================================================================
-
   /**
    * Valida On-Chain si la wallet tiene al menos 1 licencia ERC-1155 adquirida
-   * de algún modelo registrado en el contrato (`balanceOf(address, tokenId) > 0`).
-   *
-   * @param {string} userAddress - Dirección de la wallet del usuario
-   * @param {Array<number>} tokenIdsToCheck - Lista de IDs de tokens a verificar
-   * @returns {Promise<boolean>} True si posee al menos 1 licencia
    */
   const checkErc1155LicenseBalance = useCallback(
-    async (userAddress, tokenIdsToCheck = []) => {
+    async (userAddress) => {
       if (
         !publicClient ||
         !userAddress ||
@@ -358,16 +435,12 @@ export function useMissions({
       }
 
       try {
-        // Obtenemos los tokenIds disponibles del catálogo si no se especifican
-        const ids =
-          tokenIdsToCheck.length > 0
-            ? tokenIdsToCheck
-            : allModels.map((m) => Number(m.tokenId)).filter((id) => !isNaN(id) && id > 0);
+        const ids = allModels
+          .map((m) => Number(m.tokenId))
+          .filter((id) => !isNaN(id) && id > 0);
 
         if (ids.length === 0) return false;
 
-        // Para cada tokenId verificamos balanceOf en el contrato ERC-1155:
-        // DesignRegistry3D.balanceOf(address account, uint256 id) -> uint256
         for (const tid of ids) {
           const balance = await publicClient.readContract({
             address: contractAddress,
@@ -377,135 +450,25 @@ export function useMissions({
           });
 
           if (balance && BigInt(balance) > 0n) {
-            console.log(
-              `[useMissions - On-Chain] Balance confirmado: ${balance.toString()} licencias del TokenId ${tid} en posesión de ${userAddress}`
-            );
             return true;
           }
         }
         return false;
       } catch (err) {
-        console.warn(
-          "[useMissions - On-Chain] Error al consultar balance ERC-1155:",
-          err
-        );
+        console.warn("[useMissions] Error al consultar balance ERC-1155:", err);
         return false;
       }
     },
     [publicClient, contractAddress, allModels]
   );
 
-  /**
-   * Valida On-Chain si el creador ha registrado ventas exitosas
-   * o si alguno de sus diseños ha superado el número de descargas/licencias emitidas.
-   *
-   * @param {string} creatorAddress - Dirección del creador
-   * @returns {Promise<{ hasSales: boolean, maxDownloads: number }>}
-   */
-  const checkCreatorOnChainStats = useCallback(
-    async (creatorAddress) => {
-      if (
-        !publicClient ||
-        !creatorAddress ||
-        !isValidContractAddress(contractAddress)
-      ) {
-        return { hasSales: false, maxDownloads: 0 };
-      }
-
-      try {
-        // En DesignRegistry3D cada modelo tiene `designs(tokenId) -> Design`:
-        // struct Design { uint256 tokenId; address payable creator; uint256 price; ... uint256 totalMinted; bool active; }
-        const creatorTokenIds = creatorModels
-          .map((m) => Number(m.tokenId))
-          .filter((id) => !isNaN(id) && id > 0);
-
-        let maxDownloads = 0;
-        let hasSales = false;
-
-        for (const tid of creatorTokenIds) {
-          const designData = await publicClient.readContract({
-            address: contractAddress,
-            abi: DESIGN_REGISTRY_ABI,
-            functionName: "designs",
-            args: [BigInt(tid)],
-          });
-
-          // designData[5] corresponde a totalMinted
-          const totalMinted = Number(designData?.[5] ?? designData?.totalMinted ?? 0);
-          if (totalMinted > maxDownloads) {
-            maxDownloads = totalMinted;
-          }
-          // Si totalMinted > 1 (o mayor a la emisión inicial), significa que hubo compra
-          if (totalMinted > 1) {
-            hasSales = true;
-          }
-        }
-
-        return { hasSales, maxDownloads };
-      } catch (err) {
-        console.warn(
-          "[useMissions - On-Chain] Error al consultar estadísticas de creador:",
-          err
-        );
-        return { hasSales: false, maxDownloads: 0 };
-      }
-    },
-    [publicClient, contractAddress, creatorModels]
-  );
-
-  /**
-   * Ejecuta la verificación completa de misiones on-chain
-   */
-  const verifyOnChainMissions = useCallback(async () => {
-    if (!connectedAccount) {
-      toast.error(
-        "Debes conectar tu wallet a Soneium Minato para verificar misiones on-chain"
-      );
-      return;
-    }
-
-    setIsValidatingOnChain(true);
-    const toastId = toast.loading("Verificando actividad on-chain en Soneium Minato...");
-
-    try {
-      // 1. Verificar "Primera descarga exitosa" (id: 4) leyendo balance ERC-1155
-      const holdsLicense = await checkErc1155LicenseBalance(connectedAccount);
-      if (holdsLicense) {
-        completeMission(4);
-      }
-
-      // 2. Verificar estadísticas de creador (ventas id: 9 y +5 descargas id: 10)
-      const stats = await checkCreatorOnChainStats(connectedAccount);
-      if (stats.hasSales) {
-        completeMission(9);
-      }
-      if (stats.maxDownloads >= 5) {
-        completeMission(10);
-      }
-
-      toast.dismiss(toastId);
-      toast.success("Sincronización on-chain completada", { icon: "⛓️" });
-    } catch (e) {
-      console.error("[useMissions] Error en verifyOnChainMissions:", e);
-      toast.dismiss(toastId);
-      toast.error("No se pudo completar la verificación on-chain");
-    } finally {
-      setIsValidatingOnChain(false);
-    }
-  }, [
-    connectedAccount,
-    checkErc1155LicenseBalance,
-    checkCreatorOnChainStats,
-    completeMission,
-  ]);
-
   // =========================================================================
-  // MANEJADOR PRINCIPAL DE RECLAMO Y VALIDACIÓN CONDICIONAL
+  // MANEJADOR PRINCIPAL DE RECLAMO Y VERIFICACIÓN
   // =========================================================================
 
   const handleClaim = useCallback(
     async (id) => {
-      const targetMission = missions.find((m) => m.id === id);
+      const targetMission = enrichedMissions.find((m) => m.id === id);
       if (
         !targetMission ||
         targetMission.isCompleted ||
@@ -516,16 +479,13 @@ export function useMissions({
       }
 
       switch (id) {
-        // ---------------------------------------------------------------------
-        // TAREAS OFF-CHAIN
-        // ---------------------------------------------------------------------
         case 1: {
           // 'Conectar Wallet'
           if (connectedAccount || isConnected) {
-            completeMission(1);
+            completeMission(1, "¡Wallet conectada a Soneium Minato! +100 pts");
           } else {
             toast.error(
-              "Debes conectar tu wallet a la red Soneium Minato para verificar esta misión."
+              "Debes conectar tu wallet a Soneium Minato para verificar esta misión."
             );
           }
           break;
@@ -538,7 +498,7 @@ export function useMissions({
           });
           window.open("https://soneium.org/en/faucet/", "_blank");
           setTimeout(() => {
-            completeMission(2);
+            completeMission(2, "¡Visita al Faucet completada! +50 pts");
           }, 5000);
           break;
         }
@@ -546,33 +506,102 @@ export function useMissions({
         case 8: {
           // 'Check-in Diario'
           try {
-            localStorage.setItem(STORAGE_KEY_CHECKIN, new Date().toDateString());
+            const checkinKey = getCheckinStorageKey(connectedAccount);
+            localStorage.setItem(checkinKey, new Date().toDateString());
           } catch (e) {
-            console.error("Error al guardar blockmaker_last_checkin:", e);
+            console.error("Error al guardar check-in diario:", e);
           }
-          completeMission(8);
+          completeMission(8, "¡Check-in diario reclamado! +25 pts");
           break;
         }
 
         case 5: {
           // 'Inspeccionar 3 modelos en el Visor 3D'
-          // Validación off-chain: puede conectarse a un contador de inspecciones locales
-          try {
-            const inspectedCount = Number(
-              localStorage.getItem("blockmaker_inspected_models_count") || "0"
+          const inspected = getInspectedModels(connectedAccount);
+          const count = inspected.length;
+
+          if (count >= 3) {
+            completeMission(
+              5,
+              "¡Inspección 3D completada con 3 modelos distintos! +50 pts"
             );
-            if (inspectedCount >= 3) {
-              completeMission(5);
+          } else {
+            toast(
+              `Has inspeccionado ${count}/3 modelos en 3D. Abre el visor en ${3 - count} modelos más del catálogo para completar la misión.`,
+              { icon: "🔍" }
+            );
+          }
+          break;
+        }
+
+        case 9: {
+          // 'Lograr tu primera venta exitosa' (On-Chain)
+          if (!connectedAccount) {
+            toast.error(
+              "Debes conectar tu wallet a Soneium Minato para verificar tus ventas."
+            );
+            break;
+          }
+
+          if (!isValidContractAddress(contractAddress)) {
+            toast.error(
+              "El contrato inteligente no está configurado para consultar ventas on-chain."
+            );
+            break;
+          }
+
+          setVerifyingMissionId(9);
+          const toastId = toast.loading(
+            "Consultando ventas reales on-chain en Soneium Minato..."
+          );
+
+          try {
+            const salesResult = await checkCreatorOnChainSales(
+              publicClient,
+              contractAddress,
+              connectedAccount,
+              creatorModels
+            );
+
+            if (salesResult.hasSales) {
+              toast.dismiss(toastId);
+              completeMission(
+                9,
+                "¡Venta on-chain confirmada en Soneium Minato! +500 pts"
+              );
             } else {
+              toast.dismiss(toastId);
               toast(
-                "Aún no has inspeccionado 3 modelos en 3D. Abre cualquier modelo del catálogo en el Visor 3D para acumular vistas.",
-                { icon: "🔍" }
+                "No se encontraron ventas confirmadas on-chain para tu wallet. La misión se completará cuando otro usuario compre una licencia de tus diseños acuñados.",
+                { icon: "ℹ️" }
               );
             }
-          } catch {
+          } catch (err) {
+            console.error("Error al verificar ventas on-chain:", err);
+            toast.dismiss(toastId);
+            toast.error("Error al consultar el contrato en Soneium Minato.");
+          } finally {
+            setVerifyingMissionId(null);
+          }
+          break;
+        }
+
+        case 10: {
+          // 'Tu diseño superó las 5 descargas'
+          const currentDownloads = getCreatorMaxDownloads(
+            connectedAccount,
+            creatorModels
+          );
+
+          if (currentDownloads >= 5) {
+            completeMission(
+              10,
+              "¡Tu diseño superó las 5 descargas verificadas! +300 pts"
+            );
+          } else {
             toast(
-              "Estamos sincronizando. Esta misión se marcará completada automáticamente al detectar tu actividad en la plataforma o en la blockchain.",
-              { icon: "⏳" }
+              `Tu diseño más descargado tiene ${currentDownloads}/5 descargas. Necesitas alcanzar al menos 5 descargas en alguno de tus modelos para completar la misión.`,
+              { icon: "📥" }
             );
           }
           break;
@@ -608,12 +637,9 @@ export function useMissions({
               });
             }
 
-            toast.success("¡Firma verificada exitosamente! (+15 pts)", {
-              icon: "🎉",
-            });
-            completeMission(11);
+            completeMission(11, "¡Firma verificada exitosamente! +15 pts");
           } catch (error) {
-            console.warn("Firma de Daily Web3 Login cancelada o rechazada:", error);
+            console.warn("Firma de Daily Web3 Login cancelada:", error);
             toast.error("Firma cancelada o rechazada. Misión no completada.");
           }
           break;
@@ -626,50 +652,44 @@ export function useMissions({
           });
           window.open("https://soneium.org/", "_blank");
           setTimeout(() => {
-            completeMission(12);
+            completeMission(12, "¡Portal de Soneium explorado! +50 pts");
           }, 5000);
           break;
         }
 
         case 13: {
           // 'Completar tu Perfil de Creador'
-          toast.success("¡Perfil de creador verificado en BlockMaker! (+75 pts)", {
-            icon: "🎨",
-          });
-          completeMission(13);
+          completeMission(13, "¡Perfil de creador verificado en BlockMaker! +75 pts");
           break;
         }
 
         case 14: {
           // 'Agregar 5 modelos a Favoritos'
-          toast.success("¡Misión de favoritos completada! (+40 pts)", {
-            icon: "⭐",
-          });
-          completeMission(14);
+          completeMission(14, "¡Misión de favoritos completada! +40 pts");
           break;
         }
 
-        // ---------------------------------------------------------------------
-        // TAREAS ON-CHAIN Y POR DEFECTO
-        // ---------------------------------------------------------------------
         case 4: {
-          // 'Primera descarga exitosa' (Balance ERC-1155)
-          // Llama a la función on-chain si la wallet está conectada
-          if (connectedAccount && isValidContractAddress(contractAddress)) {
-            checkErc1155LicenseBalance(connectedAccount).then((holdsLicense) => {
-              if (holdsLicense) {
-                completeMission(4);
-              } else {
-                toast(
-                  "Estamos sincronizando. Esta misión se marcará completada automáticamente al detectar tu actividad en la plataforma o en la blockchain.",
-                  { icon: "⏳" }
-                );
-              }
-            });
+          // 'Primera descarga exitosa'
+          let hasDownloaded = false;
+          try {
+            const raw = localStorage.getItem(
+              `blockmaker_purchased_tokens_${(connectedAccount || "guest").toLowerCase()}`
+            );
+            hasDownloaded = Boolean(raw && Object.keys(JSON.parse(raw)).length > 0);
+          } catch {}
+
+          if (!hasDownloaded && connectedAccount) {
+            const holdsLicense = await checkErc1155LicenseBalance(connectedAccount);
+            hasDownloaded = holdsLicense;
+          }
+
+          if (hasDownloaded) {
+            completeMission(4, "¡Primera descarga exitosa verificada! +200 pts");
           } else {
             toast(
-              "Estamos sincronizando. Esta misión se marcará completada automáticamente al detectar tu actividad en la plataforma o en la blockchain.",
-              { icon: "⏳" }
+              "Aún no has adquirido ni descargado ningún modelo. Completa una descarga desde el Marketplace para verificar esta misión.",
+              { icon: "📥" }
             );
           }
           break;
@@ -693,10 +713,22 @@ export function useMissions({
           break;
         }
 
+        case 3: {
+          // 'Mintear tu primer modelo 3D'
+          if (creatorModels && creatorModels.length > 0) {
+            completeMission(3, "¡Primer modelo acuñado en Soneium Minato! +100 pts");
+          } else {
+            toast(
+              "Aún no has acuñado ningún modelo 3D. Sube tu primer archivo STL o 3MF desde la sección Mint.",
+              { icon: "✨" }
+            );
+          }
+          break;
+        }
+
         default: {
-          // Minteo (id: 3), Ventas (id: 9), Descargas (+5 id: 10), Discord (id: 7)
           toast(
-            "Estamos sincronizando. Esta misión se marcará completada automáticamente al detectar tu actividad en la plataforma o en la blockchain.",
+            "Esta misión se marcará completada automáticamente al detectar tu actividad en la plataforma o en la blockchain.",
             { icon: "⏳" }
           );
           break;
@@ -704,18 +736,20 @@ export function useMissions({
       }
     },
     [
-      missions,
+      enrichedMissions,
       connectedAccount,
       isConnected,
       completeMission,
       contractAddress,
+      publicClient,
+      creatorModels,
       checkErc1155LicenseBalance,
       signMessageAsync,
     ]
   );
 
   return {
-    missions,
+    missions: enrichedMissions,
     setMissions,
     totalPoints,
     completedMissionsCount,
@@ -724,10 +758,9 @@ export function useMissions({
     verifyingMissionId,
     completeMission,
     getCategoryBadge,
-    verifyOnChainMissions,
+    inspectedCount,
+    maxDownloadsCount,
     isValidatingOnChain,
-    checkErc1155LicenseBalance,
-    checkCreatorOnChainStats,
   };
 }
 

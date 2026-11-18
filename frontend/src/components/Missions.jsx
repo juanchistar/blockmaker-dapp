@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { Trophy, Sparkles, Zap, CheckCircle2, Clock, Loader2 } from "lucide-react";
 import { useMissions, getCategoryBadge } from "../hooks/useMissions";
+import { CONTRACT_ADDRESS } from "../config/contract";
 
 /**
  * Componente: Missions ('Active Tasks & Quests')
@@ -12,7 +13,7 @@ import { useMissions, getCategoryBadge } from "../hooks/useMissions";
 export default function Missions({
   creatorModels = [],
   allModels = [],
-  contractAddress,
+  contractAddress = CONTRACT_ADDRESS,
 }) {
   const { t } = useTranslation();
   const {
@@ -154,15 +155,31 @@ export default function Missions({
                 }`}
               >
                 <div className="space-y-3">
-                  {/* Categoría y Puntaje en Amarillo */}
+                  {/* Categoría, Progreso Dinámico y Puntaje en Amarillo */}
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${getCategoryBadge(
-                        mission.categoryKey || mission.category
-                      )}`}
-                    >
-                      {categoryText}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${getCategoryBadge(
+                          mission.categoryKey || mission.category
+                        )}`}
+                      >
+                        {categoryText}
+                      </span>
+
+                      {mission.progress && (
+                        <span
+                          className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-md border ${
+                            mission.isCompleted
+                              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                              : mission.progress.current >= mission.progress.target
+                              ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/40 animate-pulse"
+                              : "bg-indigo-500/10 text-indigo-300 border-indigo-500/20"
+                          }`}
+                        >
+                          {mission.progress.label}
+                        </span>
+                      )}
+                    </div>
 
                     <span className="text-xs sm:text-sm font-bold font-mono text-amber-400 bg-amber-400/10 border border-amber-400/20 px-2 py-0.5 rounded-lg flex items-center gap-1 shadow-sm">
                       +{mission.points} pts
@@ -224,6 +241,9 @@ export default function Missions({
                         mission.id === 8 &&
                         (mission.status === "Reclamar" || mission.status === "Claim")
                           ? "bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 shadow-amber-500/25"
+                          : mission.progress &&
+                            mission.progress.current >= mission.progress.target
+                          ? "bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 shadow-emerald-500/25 animate-pulse"
                           : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/25"
                       }`}
                     >
@@ -237,6 +257,11 @@ export default function Missions({
                             : t("profile.missions.status.completed", {
                                 defaultValue: "Completada",
                               })
+                          : mission.progress &&
+                            mission.progress.current >= mission.progress.target
+                          ? t("profile.missions.status.claim", {
+                              defaultValue: "Reclamar",
+                            })
                           : t("profile.missions.status.verify_action", {
                               defaultValue: "Verificar Acción",
                             })}

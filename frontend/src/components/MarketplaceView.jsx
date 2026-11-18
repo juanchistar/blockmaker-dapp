@@ -40,6 +40,10 @@ import {
   resolveIpfsUrl,
   downloadPurchased3DFile,
 } from "../services/pinataService";
+import {
+  recordInspectedModel,
+  recordModelDownload,
+} from "../services/questsTracker";
 import { getPresetStlUrl } from "../utils/stlGenerator";
 import { soneiumMinato } from "../config/wagmi";
 
@@ -280,6 +284,7 @@ export default function MarketplaceView({
               creatorAddress: d.creator,
               description:
                 meta.description || "Modelo 3D registrado en Soneium Minato.",
+              rawPrice: d.price,
               priceEth: formatEther(d.price),
               royaltyBps: Number(d.royaltyBps),
               totalMinted: Number(d.totalMinted),
@@ -375,60 +380,123 @@ export default function MarketplaceView({
   const handleBuyLicense = async (design, amount = 1) => {
     setPurchaseNotice(null);
 
-    if (!isConnected && isContractDeployed && !design.isDemo) {
+    // 1. Verificación obligatoria de conexión de wallet
+    if (!isConnected || !address) {
       toast.error(t("market.connectToBuy"));
       return;
     }
 
-    const totalEth = (parseFloat(design.priceEth) * amount).toFixed(6);
+    // 2. Verificación de contrato desplegado
+    if (!isContractDeployed) {
+      toast.error(t("market.contractNotConfigured"));
+      return;
+    }
+
+    // 3. Verificación de modelo no simulado / demo
+    if (design.isDemo) {
+      toast.error(t("market.modelNotOnChain"));
+      return;
+    }
+
+    if (design.tokenId === undefined || design.tokenId === null) {
+      toast.error(t("market.modelNotFound", { tokenId: "?" }));
+      return;
+    }
+
     const toastId = toast.loading(t("mint.waitingConfirmation"));
     setIsBuying(true);
     setBuyingTokenId(design.tokenId);
 
     try {
-      if (!isContractDeployed || design.isDemo) {
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        markTokenAsOwned(design.tokenId);
-        toast.success(t("mint.txSuccess"), { id: toastId });
-        setPurchaseNotice({
-          type: "success",
-          design,
-          message: t("market.unlockedNotice", {
-            title: design.title,
-            format: design.format,
-          }),
-        });
+      // 4. Verificación de existencia real y estado activo del diseño en el contrato
+      let pricePerUnit = null;
+
+      if (publicClient) {
+        try {
+          const onChainDesign = await publicClient.readContract({
+            address: contractAddress,
+            abi: DESIGN_REGISTRY_ABI,
+            functionName: "getDesign",
+            args: [BigInt(design.tokenId)],
+          });
+
+          if (!onChainDesign || !onChainDesign.active) {
+            toast.error(t("market.modelInactive"), { id: toastId });
+            return;
+          }
+
+          pricePerUnit = onChainDesign.price;
+        } catch (readErr) {
+          console.error("El modelo no existe en la blockchain:", readErr);
+          toast.error(
+            t("market.modelNotFound", { tokenId: design.tokenId }),
+            { id: toastId }
+          );
+          return;
+        }
+      }
+
+      if (!pricePerUnit) {
+        pricePerUnit = design.rawPrice
+          ? design.rawPrice
+          : parseEther(String(design.priceEth || "0"));
+      }
+
+      const totalValueWei = pricePerUnit * BigInt(amount);
+
+      if (totalValueWei <= 0n) {
+        toast.error("El monto de compra debe ser mayor a 0 ETH.", { id: toastId });
         return;
       }
+
+      // 5. Apertura de MetaMask y firma de la transacción con gas en Soneium Minato
+      toast.loading(t("mint.waitingWallet"), { id: toastId });
 
       const hash = await writeContractAsync({
         address: contractAddress,
         abi: DESIGN_REGISTRY_ABI,
         functionName: "buyDesign",
         args: [BigInt(design.tokenId), BigInt(amount)],
-        value: parseEther(totalEth),
+        value: totalValueWei,
       });
 
+      // 6. Esperar la confirmación y minado del bloque en la red
       toast.loading(t("market.confirmingBlock"), { id: toastId });
 
       if (publicClient) {
         await publicClient.waitForTransactionReceipt({ hash });
       }
 
+      // 7. Marcar como adquirido y actualizar datos on-chain
       markTokenAsOwned(design.tokenId);
       toast.success(t("mint.txSuccess"), { id: toastId });
       setPurchaseNotice({
         type: "success",
         design,
+        txHash: hash,
         message: t("market.licenseAcquiredNotice", {
           format: design.format || "STL",
         }),
       });
 
-      if (isContractDeployed) refetch();
+      refetch();
     } catch (err) {
-      console.error("Error al comprar licencia:", err);
-      toast.error(t("mint.txCancelled"), { id: toastId });
+      console.error("Error al comprar licencia en el contrato:", err);
+      const isUserRejected =
+        err?.message?.includes("User rejected") ||
+        err?.message?.includes("User denied") ||
+        err?.shortMessage?.includes("User rejected") ||
+        err?.cause?.code === 4001;
+
+      if (isUserRejected) {
+        toast.error(t("mint.txCancelled"), { id: toastId });
+      } else {
+        const errorMsg =
+          err?.shortMessage ||
+          err?.message ||
+          t("mint.txError");
+        toast.error(errorMsg, { id: toastId });
+      }
     } finally {
       setIsBuying(false);
       setBuyingTokenId(null);
@@ -445,6 +513,12 @@ export default function MarketplaceView({
           getPresetStlUrl(design.presetFallback || "torusKnot"),
       };
       const savedName = await downloadPurchased3DFile(enriched);
+
+      // Registrar descarga real persistente para Quests de creadores
+      const mId = design.tokenId ?? design.id;
+      const creatorAddr = design.creatorAddress || design.author;
+      recordModelDownload(mId, creatorAddr);
+
       toast.success(t("market.fileDownloaded", { name: savedName }));
     } catch (err) {
       toast.error(t("market.downloadError", { message: err.message }));
@@ -726,6 +800,7 @@ export default function MarketplaceView({
                 setModalViewMode("3d");
                 setActivePhotoIdx(0);
                 setLicenseAmount(1);
+                recordInspectedModel(item.tokenId ?? item.id, address);
               }}
               onBuy={handleBuyLicense}
               onDownload={handleDownloadFile}

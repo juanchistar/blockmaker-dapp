@@ -26,6 +26,7 @@ import {
   fetchMetadataFromIPFS,
   resolveIpfsUrl,
 } from "../services/pinataService";
+import { recordInspectedModel } from "../services/questsTracker";
 import { soneiumMinato } from "../config/wagmi";
 
 function formatFileSize(design) {
@@ -74,6 +75,13 @@ export default function ModelDetail({
   );
 
   const model = catalogModel || fetchedModel;
+
+  // Registrar inspección 3D para la misión de Quests
+  useEffect(() => {
+    if (id) {
+      recordInspectedModel(id, address);
+    }
+  }, [id, address]);
 
   // 2. Si no está en el estado local o para validar el saldo ERC-1155 en tiempo real desde la blockchain
   useEffect(() => {

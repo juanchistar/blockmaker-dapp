@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { useAccount } from "wagmi";
 import {
   Box,
   Image as ImageIcon,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
 import { resolveIpfsUrl } from "../services/pinataService";
+import { recordInspectedModel } from "../services/questsTracker";
 
 /**
  * Formatea bytes o cadena de peso de archivo (ej. "1.4 MB" o "556 KB")
@@ -47,6 +49,7 @@ export default function ModelCard({
   onSelectCreator,
 }) {
   const { t } = useTranslation();
+  const { address } = useAccount();
   const [is3DViewActive, setIs3DViewActive] = useState(false);
   const [imgError, setImgError] = useState(false);
 
@@ -118,6 +121,7 @@ export default function ModelCard({
                   e.preventDefault();
                   e.stopPropagation();
                   setIs3DViewActive(true);
+                  recordInspectedModel(modelId, address);
                 }}
                 className="absolute bottom-3 right-3 z-10 px-3.5 py-1.5 rounded-xl bg-indigo-600/95 hover:bg-indigo-500 text-white text-xs font-semibold backdrop-blur-md transition flex items-center gap-1.5 shadow-lg"
               >

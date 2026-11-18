@@ -1,8 +1,15 @@
 /**
  * Servicio de Almacenamiento Descentralizado (IPFS vía Pinata) para BlockMaker
- * Gestiona la subida de modelos 3D (.stl, .3mf, .scad), fotos reales del producto
+ * Gestiona la subida de modelos 3D (.stl, .3mf), fotos reales del producto
  * y sus metadatos JSON ERC-1155, además de la descarga directa para compradores.
  */
+
+import {
+  validate3DFileSecurity,
+  validatePhotoFileSecurity,
+  sanitizeTextInput,
+  MAX_FILE_SIZE_BYTES,
+} from "../utils/fileSecurityValidator";
 
 const PINATA_FILE_ENDPOINT = "https://api.pinata.cloud/pinning/pinFileToIPFS";
 const PINATA_JSON_ENDPOINT = "https://api.pinata.cloud/pinning/pinJSONToIPFS";
@@ -10,61 +17,99 @@ const PINATA_JSON_ENDPOINT = "https://api.pinata.cloud/pinning/pinJSONToIPFS";
 const DEFAULT_GATEWAY =
   import.meta.env.VITE_PINATA_GATEWAY || "https://gateway.pinata.cloud/ipfs/";
 
-const ALLOWED_EXTENSIONS = ["stl", "3mf", "scad"];
-const ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif"];
+let cachedPinataToken = null;
+let tokenExpiresAt = 0;
 
 /**
- * Obtiene y valida que el JWT de Pinata esté configurado en /frontend/.env
+ * Obtiene un token seguro para operar con Pinata IPFS.
+ * 1. Intenta solicitar una Scoped Key temporal / token a la Vercel Serverless Function `/api/pinata-token`.
+ *    Esto garantiza que la clave maestra de Pinata nunca se filtre en el bundle público de producción.
+ * 2. Si la función no responde (ej. en desarrollo local offline o sin Vercel dev server),
+ *    utiliza de forma transparente el fallback de `VITE_PINATA_JWT` configurado en `.env` local.
  */
-function getPinataJwt() {
-  const jwt = import.meta.env.VITE_PINATA_JWT;
-  if (!jwt || jwt.trim() === "" || jwt === "pega_aqui_tu_jwt_de_pinata") {
-    throw new Error(
-      "Falta configurar VITE_PINATA_JWT en el archivo /frontend/.env"
+export async function getOrFetchPinataToken() {
+  if (cachedPinataToken && Date.now() < tokenExpiresAt) {
+    return cachedPinataToken;
+  }
+
+  // 1. Intentar llamar al backend serverless de Vercel
+  try {
+    const res = await fetch("/api/pinata-token", {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data.token) {
+        cachedPinataToken = data.token.trim();
+        // Guardar en caché por 5 minutos
+        tokenExpiresAt = Date.now() + 5 * 60 * 1000;
+        return cachedPinataToken;
+      }
+    }
+  } catch (err) {
+    console.warn(
+      "[pinataService] Servidor serverless no disponible, evaluando fallback local:",
+      err.message
     );
   }
-  return jwt.trim();
+
+  // 2. Fallback local de desarrollo
+  const localJwt = import.meta.env.VITE_PINATA_JWT;
+  if (
+    localJwt &&
+    localJwt.trim() !== "" &&
+    localJwt !== "pega_aqui_tu_jwt_de_pinata"
+  ) {
+    cachedPinataToken = localJwt.trim();
+    tokenExpiresAt = Date.now() + 10 * 60 * 1000;
+    return cachedPinataToken;
+  }
+
+  throw new Error(
+    "Falta configurar la variable 'PINATA_JWT' en las Variables de Entorno de Vercel (o VITE_PINATA_JWT en .env local)."
+  );
 }
 
 /**
- * Extrae y valida la extensión del archivo 3D (.stl, .3mf, .scad)
- * @param {File} file
- * @returns {string} Extensión en mayúsculas (ej. "STL")
+ * Validador síncrono preliminar de extensión de archivo 3D
  */
 export function validate3DFile(file) {
   if (!file) {
     throw new Error("No se seleccionó ningún archivo 3D.");
   }
+  if (file.size > MAX_FILE_SIZE_BYTES) {
+    throw new Error(
+      `El archivo supera el límite máximo de 50 MB (peso: ${(file.size / (1024 * 1024)).toFixed(2)} MB).`
+    );
+  }
   const parts = file.name.split(".");
   const ext = parts.length > 1 ? parts.pop().toLowerCase() : "";
-
-  if (!ALLOWED_EXTENSIONS.includes(ext)) {
-    throw new Error(
-      `Formato no soportado (.${ext}). Usa archivos .STL, .3MF u .SCAD.`
-    );
+  if (!["stl", "3mf"].includes(ext)) {
+    throw new Error(`Formato no soportado (.${ext}). Usa archivos .STL o .3MF.`);
   }
   return ext.toUpperCase();
 }
 
 /**
- * Valida que un archivo sea una imagen válida (.jpg, .png, .webp, .gif)
+ * Validador preliminar de imagen
  */
 export function validatePhotoFile(file) {
   if (!file) return false;
   const parts = file.name.split(".");
   const ext = parts.length > 1 ? parts.pop().toLowerCase() : "";
-  if (!ALLOWED_IMAGE_EXTENSIONS.includes(ext) && !file.type.startsWith("image/")) {
+  const allowed = ["jpg", "jpeg", "png", "webp"];
+  if (!allowed.includes(ext) && !file.type.startsWith("image/")) {
     throw new Error(
-      `Imagen no soportada (${file.name}). Usa fotos .JPG, .PNG o .WEBP.`
+      `Imagen no soportada (${file.name}). Usa fotos en formato .JPG, .PNG o .WEBP.`
     );
   }
   return true;
 }
 
 /**
- * Convierte un CID o URI ipfs:// en una URL HTTP accesible por el navegador y Three.js
- * @param {string} uriOrCid
- * @returns {string}
+ * Convierte un CID o URI ipfs:// en una URL HTTP accesible
  */
 export function resolveIpfsUrl(uriOrCid) {
   if (!uriOrCid) return "";
@@ -85,21 +130,22 @@ export function resolveIpfsUrl(uriOrCid) {
 }
 
 /**
- * Sube una foto real del producto impreso a Pinata IPFS.
+ * Sube una foto real del producto impreso a Pinata IPFS con validación de seguridad.
  * @param {File} photoFile Archivo de imagen (.jpg, .png, .webp)
  * @param {string} title Título del diseño
  * @returns {Promise<{ photoCid: string, photoIpfsUri: string, photoGatewayUrl: string }>}
  */
 export async function uploadPhotoToIPFS(photoFile, title = "") {
-  const jwt = getPinataJwt();
-  validatePhotoFile(photoFile);
+  await validatePhotoFileSecurity(photoFile);
+  const jwt = await getOrFetchPinataToken();
+  const safeTitle = sanitizeTextInput(title);
 
   const formData = new FormData();
   formData.append("file", photoFile);
 
   const pinataMetadata = JSON.stringify({
-    name: title
-      ? `BlockMaker_Photo_${title}_${photoFile.name}`
+    name: safeTitle
+      ? `BlockMaker_Photo_${safeTitle}_${photoFile.name}`
       : `BlockMaker_Photo_${photoFile.name}`,
     keyvalues: {
       app: "BlockMaker",
@@ -135,25 +181,30 @@ export async function uploadPhotoToIPFS(photoFile, title = "") {
 }
 
 /**
- * Paso 1: Sube el archivo binario 3D (STL, 3MF, OpenSCAD) a Pinata IPFS.
+ * Sube el archivo binario 3D (STL o 3MF) a Pinata IPFS con validación estricta de Magic Bytes.
  * @param {File} file Archivo 3D seleccionado por el usuario
  * @param {string} title Título del diseño para etiquetar el pin en Pinata
  * @returns {Promise<{ modelCid: string, modelIpfsUri: string, modelGatewayUrl: string, format: string, originalFileName: string }>}
  */
 export async function uploadModelFileToIPFS(file, title = "") {
-  const jwt = getPinataJwt();
-  const format = validate3DFile(file);
+  // 1. Inspección estricta de peso (<= 50 MB), magic bytes y estructura STL/3MF
+  const format = await validate3DFileSecurity(file);
+  const safeTitle = sanitizeTextInput(title);
+  const jwt = await getOrFetchPinataToken();
 
   const formData = new FormData();
   formData.append("file", file);
 
   const pinataMetadata = JSON.stringify({
-    name: title ? `BlockMaker_3D_${title}_${file.name}` : `BlockMaker_3D_${file.name}`,
+    name: safeTitle
+      ? `BlockMaker_3D_${safeTitle}_${file.name}`
+      : `BlockMaker_3D_${file.name}`,
     keyvalues: {
       app: "BlockMaker",
       network: "Soneium Minato",
       fileFormat: format,
       originalFileName: file.name,
+      fileSize: String(file.size),
     },
   });
   formData.append("pinataMetadata", pinataMetadata);
@@ -173,7 +224,9 @@ export async function uploadModelFileToIPFS(file, title = "") {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Error al subir archivo 3D a Pinata (${response.status}): ${errorText}`);
+    throw new Error(
+      `Error al subir archivo 3D a Pinata (${response.status}): ${errorText}`
+    );
   }
 
   const data = await response.json();
@@ -189,8 +242,7 @@ export async function uploadModelFileToIPFS(file, title = "") {
 }
 
 /**
- * Paso 2 y 3: Construye el objeto JSON de metadatos (título, autor, CID del modelo, fotos reales)
- * y lo sube a Pinata IPFS.
+ * Construye el objeto JSON de metadatos sanitizado y lo sube a Pinata IPFS.
  */
 export async function uploadMetadataJsonToIPFS({
   title,
@@ -202,45 +254,56 @@ export async function uploadMetadataJsonToIPFS({
   fileSize = 0,
   originalFileName = "",
   photoUris = [],
+  royaltyPercent = 5,
+  printSettings = {},
 }) {
-  const jwt = getPinataJwt();
+  const jwt = await getOrFetchPinataToken();
 
-  if (!title || !author || !modelCid) {
+  const safeTitle = sanitizeTextInput(title);
+  const safeAuthor = sanitizeTextInput(author);
+  const safeDescription = sanitizeTextInput(description);
+  const safeCategory = sanitizeTextInput(category);
+
+  if (!safeTitle || !safeAuthor || !modelCid) {
     throw new Error(
-      "Los campos 'title', 'author' y 'modelCid' son obligatorios para generar el JSON de metadatos."
+      "Los campos 'title', 'author' y 'modelCid' son obligatorios para generar los metadatos."
     );
   }
 
   const primaryImage = photoUris.length > 0 ? photoUris[0] : "";
+  const royaltyBps = Math.round((parseFloat(royaltyPercent) || 5) * 100);
 
-  // Estructura de metadatos compatible con ERC-1155 y con el visor híbrido 3D/Fotos de BlockMaker
   const metadataObject = {
-    name: title.trim(),
-    title: title.trim(),
-    author: author.trim(),
+    name: safeTitle,
+    title: safeTitle,
+    author: safeAuthor,
     description:
-      description.trim() || `Diseño 3D (${format}) registrado en BlockMaker sobre Soneium.`,
+      safeDescription ||
+      `Diseño 3D (${format}) registrado en BlockMaker sobre Soneium Minato.`,
     image: primaryImage,
     photos: photoUris,
     modelCid: modelCid,
     modelUri: `ipfs://${modelCid}`,
     animation_url: `ipfs://${modelCid}`,
     attributes: [
-      { trait_type: "Author", value: author.trim() },
+      { trait_type: "Author", value: safeAuthor },
       { trait_type: "Format", value: format },
-      { trait_type: "Category", value: category },
+      { trait_type: "Category", value: safeCategory },
       { trait_type: "Real Photos", value: photoUris.length },
       { trait_type: "Platform", value: "BlockMaker Soneium" },
+      { trait_type: "Royalty Bps", value: royaltyBps },
     ],
     properties: {
       modelCid,
       fileFormat: format,
       fileSize,
       licenseType: "ERC-1155",
-      category,
+      category: safeCategory,
       originalFileName:
-        originalFileName || `${title.trim().replace(/\s+/g, "_")}.${format.toLowerCase()}`,
+        originalFileName ||
+        `${safeTitle.replace(/\s+/g, "_")}.${format.toLowerCase()}`,
       photos: photoUris,
+      printSettings,
       createdAt: new Date().toISOString(),
     },
   };
@@ -250,11 +313,12 @@ export async function uploadMetadataJsonToIPFS({
       cidVersion: 1,
     },
     pinataMetadata: {
-      name: `BlockMaker_Metadata_${title.trim()}.json`,
+      name: `BlockMaker_Metadata_${safeTitle}`,
       keyvalues: {
         app: "BlockMaker",
-        author: author.trim(),
-        modelCid: modelCid,
+        type: "erc1155-metadata",
+        modelCid,
+        category: safeCategory,
       },
     },
     pinataContent: metadataObject,
@@ -271,7 +335,9 @@ export async function uploadMetadataJsonToIPFS({
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Error al subir JSON de metadatos a Pinata (${response.status}): ${errorText}`);
+    throw new Error(
+      `Error al subir JSON de metadatos a Pinata (${response.status}): ${errorText}`
+    );
   }
 
   const data = await response.json();
@@ -279,17 +345,18 @@ export async function uploadMetadataJsonToIPFS({
 
   return {
     metadataCid,
-    metadataUri: `ipfs://${metadataCid}`,
+    metadataIpfsUri: `ipfs://${metadataCid}`,
     metadataGatewayUrl: resolveIpfsUrl(metadataCid),
     metadata: metadataObject,
   };
 }
 
 /**
- * Flujo Completo:
- * 1. Sube primero el archivo 3D (STL/3MF/SCAD) a Pinata.
- * 2. Si el creador adjuntó fotos reales del producto impreso, las sube a Pinata.
- * 3. Genera el JSON de metadatos con título, autor, CID del modelo y URIs de las fotos, y lo sube a IPFS.
+ * Flujo Completo de Almacenamiento en IPFS:
+ * 1. Valida de antemano el archivo 3D (peso <= 50MB, magic bytes ZIP/STL).
+ * 2. Sube el archivo 3D a Pinata.
+ * 3. Valida y sube las fotos reales del producto.
+ * 4. Genera y sube los metadatos JSON compatibles con ERC-1155.
  */
 export async function uploadDesignToIPFS({
   file,
@@ -298,16 +365,23 @@ export async function uploadDesignToIPFS({
   author,
   description = "",
   category = "Pasatiempo y DIY",
+  royaltyPercent = 5,
+  printSettings = {},
   onStatusChange,
 }) {
+  // Validación estricta previa antes de consumir red o cuotas de Pinata
+  await validate3DFileSecurity(file);
+
   if (onStatusChange) {
-    onStatusChange("Paso 1/3: Subiendo archivo 3D (.STL / .3MF) a Pinata IPFS...");
+    onStatusChange(
+      "Paso 1/3: Subiendo archivo 3D (.STL / .3MF validado) a Pinata IPFS..."
+    );
   }
 
-  // 1. Subir archivo 3D y obtener su CID
+  // 1. Subir archivo 3D
   const modelResult = await uploadModelFileToIPFS(file, title);
 
-  // 2. Subir fotos reales del producto (si se seleccionaron)
+  // 2. Subir fotos reales del producto
   const uploadedPhotos = [];
   if (photoFiles && photoFiles.length > 0) {
     for (let i = 0; i < photoFiles.length; i++) {
@@ -323,14 +397,14 @@ export async function uploadDesignToIPFS({
 
   if (onStatusChange) {
     onStatusChange(
-      `Paso 3/3: Modelo 3D subido (CID: ${modelResult.modelCid.slice(0, 8)}...). Subiendo JSON de metadatos...`
+      `Paso 3/3: Modelo 3D subido (CID: ${modelResult.modelCid.slice(0, 8)}...). Generando metadatos JSON...`
     );
   }
 
   const photoUris = uploadedPhotos.map((p) => p.photoIpfsUri);
   const photoGatewayUrls = uploadedPhotos.map((p) => p.photoGatewayUrl);
 
-  // 3. Generar y subir el JSON de metadatos
+  // 3. Subir metadatos JSON
   const metadataResult = await uploadMetadataJsonToIPFS({
     title,
     author,
@@ -341,92 +415,78 @@ export async function uploadDesignToIPFS({
     fileSize: file.size || 0,
     originalFileName: file.name,
     photoUris,
+    royaltyPercent,
+    printSettings,
   });
 
   if (onStatusChange) {
-    onStatusChange("¡Almacenamiento de modelo 3D, fotos y metadatos en IPFS completado!");
+    onStatusChange(
+      "¡Almacenamiento de modelo 3D, fotos y metadatos en IPFS completado!"
+    );
   }
 
   return {
-    ...modelResult,
-    ...metadataResult,
+    modelCid: modelResult.modelCid,
+    modelIpfsUri: modelResult.modelIpfsUri,
+    modelGatewayUrl: modelResult.modelGatewayUrl,
+    photoCids: uploadedPhotos.map((p) => p.photoCid),
     photoUris,
     photoGatewayUrls,
+    metadataCid: metadataResult.metadataCid,
+    metadataIpfsUri: metadataResult.metadataIpfsUri,
+    metadataGatewayUrl: metadataResult.metadataGatewayUrl,
+    format: modelResult.format,
   };
 }
 
 /**
- * Descarga y parsea el JSON de metadatos desde IPFS dado un metadataURI del contrato
- * @param {string} metadataUri URI devuelta por DesignRegistry3D.uri(tokenId)
- */
-export async function fetchMetadataFromIPFS(metadataUri) {
-  const url = resolveIpfsUrl(metadataUri);
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`No se pudieron obtener los metadatos desde IPFS: ${url}`);
-  }
-  const metadata = await response.json();
-  const rawPhotos = metadata.photos || metadata.properties?.photos || (metadata.image ? [metadata.image] : []);
-  const photoGatewayUrls = Array.isArray(rawPhotos)
-    ? rawPhotos.filter(Boolean).map((uri) => resolveIpfsUrl(uri))
-    : [];
-
-  return {
-    ...metadata,
-    modelGatewayUrl: resolveIpfsUrl(
-      metadata.modelCid || metadata.modelUri || metadata.animation_url
-    ),
-    photoGatewayUrls,
-  };
-}
-
-/**
- * Descarga el archivo 3D (.STL / .3MF / .SCAD) directamente al disco del comprador
- * con su nombre y extensión original.
+ * Consulta y descarga el archivo 3D original adquirido por un usuario
  */
 export async function downloadPurchased3DFile(design) {
-  const ext = (design.format || "stl").toLowerCase();
-  const cleanTitle = (design.title || `blockmaker_model_${design.tokenId}`)
-    .trim()
-    .replace(/[^a-zA-Z0-9-_+]/g, "_");
-  const fileName =
-    design.originalFileName || `${cleanTitle}.${ext}`;
-
-  // Si el archivo aún está en memoria local en la sesión actual
-  if (design.modelFile && design.modelFile instanceof Blob) {
-    const blobUrl = URL.createObjectURL(design.modelFile);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
-    return fileName;
+  if (!design) {
+    throw new Error("No se especificó ningún diseño para descargar.");
   }
 
-  // Descargar desde IPFS Gateway o URL del modelo
   const targetUrl =
-    design.modelUrl ||
-    (design.modelCid ? resolveIpfsUrl(design.modelCid) : "");
+    design.modelUrl || resolveIpfsUrl(design.modelCid || design.animation_url);
 
   if (!targetUrl) {
-    throw new Error("No se encontró la URL de descarga del archivo 3D.");
+    throw new Error("El diseño no contiene una URL o CID de modelo válido.");
   }
 
   const response = await fetch(targetUrl);
   if (!response.ok) {
-    throw new Error(`Error al descargar desde IPFS (${response.status})`);
+    throw new Error(
+      `Error al descargar archivo desde IPFS (${response.status} ${response.statusText})`
+    );
   }
 
   const blob = await response.blob();
-  const blobUrl = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = blobUrl;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
-  return fileName;
+  const format = (design.format || "stl").toLowerCase();
+  const filename =
+    design.originalFileName ||
+    `${(design.title || "blockmaker_model").toLowerCase().replace(/[^a-z0-9_-]/g, "_")}.${format}`;
+
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+
+  return filename;
+}
+
+/**
+ * Descarga y parsea el JSON de metadatos desde una URI IPFS o URL gateway
+ */
+export async function fetchMetadataFromIPFS(uriOrCid) {
+  const url = resolveIpfsUrl(uriOrCid);
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Error al leer metadatos de IPFS (${response.status})`);
+  }
+  return await response.json();
 }

@@ -29,6 +29,11 @@ import {
   validate3DFile,
   validatePhotoFile,
 } from "../services/pinataService";
+import {
+  validate3DFileSecurity,
+  validatePhotoFileSecurity,
+  sanitizeTextInput,
+} from "../utils/fileSecurityValidator";
 import { createSampleStlFile } from "../utils/stlGenerator";
 import {
   CONTRACT_ADDRESS,
@@ -90,13 +95,14 @@ export default function MintingView({
     };
   }, [photoFiles]);
 
-  const handleFileChange = (selectedFile) => {
+  const handleFileChange = async (selectedFile) => {
     setErrorMessage("");
     setIpfsResult(null);
     if (!selectedFile) return;
 
     try {
-      const ext = validate3DFile(selectedFile);
+      // Validación estricta de peso (<= 50 MB), Magic Bytes y estructura STL/3MF
+      const ext = await validate3DFileSecurity(selectedFile);
       setFile(selectedFile);
       setFileFormat(ext);
       setPreviewTab("3d");
@@ -104,9 +110,11 @@ export default function MintingView({
       const cleanName = selectedFile.name
         .replace(/\.[^/.]+$/, "")
         .replace(/[-_+]/g, " ");
-      setTitle(cleanName);
+      setTitle(sanitizeTextInput(cleanName));
     } catch (err) {
+      console.error("Error en validación de archivo 3D:", err);
       setErrorMessage(err.message);
+      setFile(null);
     }
   };
 
@@ -116,8 +124,10 @@ export default function MintingView({
 
     try {
       const incoming = Array.from(selectedList);
-      // Validar tipos de archivos
-      incoming.forEach((img) => validatePhotoFile(img));
+      // Validar tipos de archivos con Magic Bytes (JPEG, PNG, WEBP)
+      for (const img of incoming) {
+        await validatePhotoFileSecurity(img);
+      }
 
       setIsCompressingPhotos(true);
       const compressingToastId = toast.loading(
@@ -257,14 +267,19 @@ export default function MintingView({
     setIsMinting(true);
 
     try {
+      const safeTitle = sanitizeTextInput(title);
+      const safeAuthor = sanitizeTextInput(author);
+      const safeDescription = sanitizeTextInput(description);
+      const safeCategory = sanitizeTextInput(category);
+
       // Fase 2: Subir archivo 3D + fotos reales a Pinata, generar JSON de metadatos y subir JSON a IPFS
       const result = await uploadDesignToIPFS({
         file,
         photoFiles,
-        title,
-        author,
-        description,
-        category,
+        title: safeTitle,
+        author: safeAuthor,
+        description: safeDescription,
+        category: safeCategory,
         onStatusChange: (msg) => {
           setStatusMessage(msg);
           toast.loading(msg, { id: toastId });
