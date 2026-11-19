@@ -42,6 +42,7 @@ import {
   CONTRACT_ADDRESS,
   DESIGN_REGISTRY_ABI,
   isValidContractAddress,
+  publicSoneiumClient,
 } from "../config/contract";
 import { soneiumMinato } from "../config/wagmi";
 import { syncLeaderboardActivity } from "../services/leaderboardSync";
@@ -380,21 +381,26 @@ export default function MintingView({
         setStatusMessage(t("mint.txSent"));
         toast.loading(t("mint.miningBlock"), { id: toastId });
 
-        if (publicClient) {
-          await publicClient.waitForTransactionReceipt({ hash });
-          try {
-            const allDesigns = await publicClient.readContract({
-              address: contractAddress,
-              abi: DESIGN_REGISTRY_ABI,
-              functionName: "getAllDesigns",
-            });
-            if (Array.isArray(allDesigns) && allDesigns.length > 0) {
-              const latest = allDesigns[allDesigns.length - 1];
-              if (latest?.tokenId !== undefined) {
-                onChainTokenId = Number(latest.tokenId);
-              }
+        try {
+          await publicSoneiumClient.waitForTransactionReceipt({ hash });
+          const allDesigns = await publicSoneiumClient.readContract({
+            address: contractAddress,
+            abi: DESIGN_REGISTRY_ABI,
+            functionName: "getAllDesigns",
+          });
+          if (Array.isArray(allDesigns) && allDesigns.length > 0) {
+            const latest = allDesigns[allDesigns.length - 1];
+            if (latest?.tokenId !== undefined) {
+              onChainTokenId = Number(latest.tokenId);
             }
-          } catch {}
+          }
+        } catch (chainErr) {
+          console.warn("[MintingView] Error al esperar recibo o leer latest tokenId:", chainErr);
+          if (publicClient) {
+            try {
+              await publicClient.waitForTransactionReceipt({ hash });
+            } catch {}
+          }
         }
 
         setIsConfirmed(true);

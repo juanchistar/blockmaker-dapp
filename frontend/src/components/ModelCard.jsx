@@ -58,7 +58,7 @@ export default function ModelCard({
   const [imgFallbackStage, setImgFallbackStage] = useState(0);
   const [isImgLoaded, setIsImgLoaded] = useState(false);
 
-  const modelId = design.id ?? design.tokenId;
+  const modelId = design.tokenId ?? design.id;
   const detailPath = `/model/${modelId}`;
   const creatorPath = `/creator/${encodeURIComponent(
     design.creatorAddress || design.author || ""

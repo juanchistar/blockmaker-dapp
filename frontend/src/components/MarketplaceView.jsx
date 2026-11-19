@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { Routes, Route } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -6,6 +6,8 @@ import {
   useReadContract,
   useWriteContract,
   usePublicClient,
+  useChainId,
+  useSwitchChain,
 } from "wagmi";
 import { parseEther, formatEther } from "viem";
 import toast from "react-hot-toast";
@@ -34,6 +36,7 @@ import {
   CONTRACT_ADDRESS,
   DESIGN_REGISTRY_ABI,
   isValidContractAddress,
+  publicSoneiumClient,
 } from "../config/contract";
 import {
   fetchMetadataFromIPFS,
@@ -59,96 +62,8 @@ const MARKETPLACE_CATEGORIES = [
   "Arte",
 ];
 
-const FEATURED_DESIGNS = [
-  {
-    tokenId: 101,
-    title: "Nudo Toroidal Paramétrico Soneium",
-    author: "0x71C9...89A2",
-    creatorAddress: "0x71C9843912F4b2a9dE30193847192837491089A2",
-    description:
-      "Escultura geométrica auto-soportada optimizada para impresión FDM y SLA sin soportes.",
-    priceEth: "0.02",
-    royaltyBps: 500,
-    totalMinted: 14,
-    format: "STL",
-    licenseType: "ERC-1155",
-    fileSizeFormatted: "1.4 MB",
-    category: "Arte",
-    trending: true,
-    originalFileName: "soneium_torus_knot.stl",
-    modelCid: "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
-    presetFallback: "torusKnot",
-    photos: [],
-    color: "#6366F1",
-    isDemo: true,
-  },
-  {
-    tokenId: 102,
-    title: "Lámpara Cristal Octaédrico Low-Poly",
-    author: "0x38F1...41B9",
-    creatorAddress: "0x38F17263548910293847561029384756102941B9",
-    description:
-      "Difusor geométrico facetado para iluminación LED de escritorio. Paredes diseñadas para modo vaso espiralizado.",
-    priceEth: "0.015",
-    royaltyBps: 750,
-    totalMinted: 28,
-    format: "STL",
-    licenseType: "ERC-1155",
-    fileSizeFormatted: "840 KB",
-    category: "Hogar",
-    trending: true,
-    originalFileName: "low_poly_octa_crystal.stl",
-    modelCid: "bafybeihkoviema7g3gxyt6la7vd5ho32ictqbilu3wnlo3rs7ewhnp7lly",
-    presetFallback: "octaCrystal",
-    photos: [],
-    color: "#06B6D4",
-    isDemo: true,
-  },
-  {
-    tokenId: 103,
-    title: "Anillo Mecánico Planetario Fidget V4",
-    author: "0x94D8...20E1",
-    creatorAddress: "0x94D81920384756192038475619203847561920E1",
-    description:
-      "Mecanismo print-in-place articulado con tolerancia de 0.25 mm verificada. Ideal como juguete mecánico de escritorio y DIY.",
-    priceEth: "0.04",
-    royaltyBps: 1000,
-    totalMinted: 9,
-    format: "STL",
-    licenseType: "ERC-1155",
-    fileSizeFormatted: "3.2 MB",
-    category: "Juguetes y juegos",
-    trending: true,
-    originalFileName: "planetary_mech_ring_v4.stl",
-    modelCid: "bafybeifx7yeb55armcsxwwitkymga5xf53dxiarykms3ygqic223w5sk3m",
-    presetFallback: "mechGear",
-    photos: [],
-    color: "#10B981",
-    isDemo: true,
-  },
-  {
-    tokenId: 104,
-    title: "Soporte Modular Hexagonal de Herramientas",
-    author: "0x52A4...19C4",
-    creatorAddress: "0x52A49182736451928374651928374651928319C4",
-    description:
-      "Organizador de banco de trabajo para boquillas, llaves Allen y calibradores con encastre rápido sin tornillos.",
-    priceEth: "0.018",
-    royaltyBps: 500,
-    totalMinted: 21,
-    format: "3MF",
-    licenseType: "ERC-1155",
-    fileSizeFormatted: "2.1 MB",
-    category: "Herramientas",
-    trending: true,
-    originalFileName: "hexa_tool_holder.stl",
-    modelCid: "bafybeic5armcsxwwitkymga5xf53dxiarykms3ygqic223w5sk3m104",
-    presetFallback: "icosahedron",
-    photos: [],
-    color: "#F59E0B",
-    isDemo: true,
-  },
-];
+// Modelos mock/demo eliminados para mostrar exclusivamente los modelos reales del contrato on-chain
+const FEATURED_DESIGNS = [];
 
 function getStoredPurchasesKey(walletAddress) {
   return `blockmaker_purchased_tokens_${(walletAddress || "guest").toLowerCase()}`;
@@ -180,6 +95,8 @@ export default function MarketplaceView({
   const { t } = useTranslation();
   const isContractDeployed = isValidContractAddress(contractAddress);
   const { address, isConnected } = useAccount();
+  const chainId = useChainId();
+  const { switchChainAsync } = useSwitchChain();
   const publicClient = usePublicClient({ chainId: soneiumMinato.id });
 
   // Soporta estado controlado desde App.jsx o estado local de respaldo
@@ -200,6 +117,8 @@ export default function MarketplaceView({
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
 
   const [licenseAmount, setLicenseAmount] = useState(1);
+  const [onChainDesignsData, setOnChainDesignsData] = useState([]);
+  const [isLoadingOnChain, setIsLoadingOnChain] = useState(true);
   const [onChainItems, setOnChainItems] = useState([]);
   const [ownedTokenIds, setOwnedTokenIds] = useState({});
   const [isBuying, setIsBuying] = useState(false);
@@ -233,6 +152,37 @@ export default function MarketplaceView({
     });
   };
 
+  // 1. Lectura robusta con cliente RPC público fijo (https://rpc.minato.soneium.org)
+  const fetchDesignsFromRpc = useCallback(async () => {
+    if (!isContractDeployed) {
+      setIsLoadingOnChain(false);
+      return;
+    }
+    try {
+      setIsLoadingOnChain(true);
+      const data = await publicSoneiumClient.readContract({
+        address: contractAddress,
+        abi: DESIGN_REGISTRY_ABI,
+        functionName: "getAllDesigns",
+      });
+      if (Array.isArray(data)) {
+        setOnChainDesignsData(data);
+      }
+    } catch (err) {
+      console.warn(
+        "[MarketplaceView] Error al leer getAllDesigns desde RPC público:",
+        err
+      );
+    } finally {
+      setIsLoadingOnChain(false);
+    }
+  }, [contractAddress, isContractDeployed]);
+
+  useEffect(() => {
+    fetchDesignsFromRpc();
+  }, [fetchDesignsFromRpc]);
+
+  // 2. Reactividad adicional con useReadContract de Wagmi
   const { data: rawDesigns, refetch } = useReadContract({
     address: contractAddress,
     abi: DESIGN_REGISTRY_ABI,
@@ -246,9 +196,20 @@ export default function MarketplaceView({
 
   useEffect(() => {
     async function hydrateOnChainDesigns() {
-      if (!rawDesigns || !Array.isArray(rawDesigns)) return;
+      const source =
+        onChainDesignsData.length > 0
+          ? onChainDesignsData
+          : Array.isArray(rawDesigns)
+          ? rawDesigns
+          : [];
+
+      if (!source || source.length === 0) {
+        setOnChainItems([]);
+        return;
+      }
+
       const resolved = await Promise.all(
-        rawDesigns
+        source
           .filter((d) => d.active)
           .map(async (d) => {
             let meta = {};
@@ -262,13 +223,13 @@ export default function MarketplaceView({
             }
 
             let hasOnChainBalance = false;
-            if (address && publicClient && isContractDeployed) {
+            if (address && isContractDeployed) {
               try {
-                const bal = await publicClient.readContract({
+                const bal = await publicSoneiumClient.readContract({
                   address: contractAddress,
                   abi: DESIGN_REGISTRY_ABI,
                   functionName: "balanceOf",
-                  args: [address, d.tokenId],
+                  args: [address, BigInt(d.tokenId)],
                 });
                 hasOnChainBalance = Number(bal) > 0;
               } catch {}
@@ -309,9 +270,9 @@ export default function MarketplaceView({
       setOnChainItems(resolved);
     }
     hydrateOnChainDesigns();
-  }, [rawDesigns, address, publicClient, isContractDeployed, contractAddress]);
+  }, [onChainDesignsData, rawDesigns, address, isContractDeployed, contractAddress]);
 
-  // Array completo de modelos (models) combinando creaciones locales, contrato on-chain y destacados
+  // Array completo de modelos (models) combinando creaciones locales y contrato on-chain
   // Excluye cualquier modelo cuyo tokenId figure en VITE_HIDDEN_TOKENS
   const models = useMemo(() => {
     const onChainCids = new Set(
@@ -321,7 +282,7 @@ export default function MarketplaceView({
       (l) => !l.modelCid || !onChainCids.has(l.modelCid)
     );
 
-    return [...filteredLocal, ...onChainItems, ...FEATURED_DESIGNS]
+    return [...filteredLocal, ...onChainItems]
       .filter((d) => !isTokenHidden(d.tokenId ?? d.id))
       .map((d) => ({
         ...d,
@@ -406,42 +367,62 @@ export default function MarketplaceView({
       return;
     }
 
-    if (design.tokenId === undefined || design.tokenId === null) {
+    const targetTokenId = design.tokenId ?? design.id;
+    if (targetTokenId === undefined || targetTokenId === null) {
       toast.error(t("market.modelNotFound", { tokenId: "?" }));
       return;
     }
 
     const toastId = toast.loading(t("mint.waitingConfirmation"));
     setIsBuying(true);
-    setBuyingTokenId(design.tokenId);
+    setBuyingTokenId(targetTokenId);
 
     try {
-      // 4. Verificación de existencia real y estado activo del diseño en el contrato
+      // Si la wallet conectada está en otra red, solicitar cambio a Soneium Minato
+      if (chainId !== soneiumMinato.id && switchChainAsync) {
+        toast.loading("Cambiando a Soneium Minato Testnet...", { id: toastId });
+        await switchChainAsync({ chainId: soneiumMinato.id });
+      }
+
+      // 4. Verificación de existencia real y estado activo del diseño en el contrato usando RPC público fijo
       let pricePerUnit = null;
 
-      if (publicClient) {
-        try {
-          const onChainDesign = await publicClient.readContract({
-            address: contractAddress,
-            abi: DESIGN_REGISTRY_ABI,
-            functionName: "getDesign",
-            args: [BigInt(design.tokenId)],
-          });
+      try {
+        const onChainDesign = await publicSoneiumClient.readContract({
+          address: contractAddress,
+          abi: DESIGN_REGISTRY_ABI,
+          functionName: "designs",
+          args: [BigInt(targetTokenId)],
+        });
 
-          if (!onChainDesign || !onChainDesign.active) {
-            toast.error(t("market.modelInactive"), { id: toastId });
-            return;
-          }
+        const onChainPrice = onChainDesign?.price ?? onChainDesign?.[2];
+        const onChainActive = onChainDesign?.active ?? onChainDesign?.[6];
+        const onChainCreator = onChainDesign?.creator ?? onChainDesign?.[1];
 
-          pricePerUnit = onChainDesign.price;
-        } catch (readErr) {
-          console.error("El modelo no existe en la blockchain:", readErr);
+        if (
+          !onChainDesign ||
+          !onChainActive ||
+          !onChainCreator ||
+          onChainCreator === "0x0000000000000000000000000000000000000000"
+        ) {
           toast.error(
-            t("market.modelNotFound", { tokenId: design.tokenId }),
+            t("market.modelNotFound", { tokenId: targetTokenId }),
             { id: toastId }
           );
           return;
         }
+
+        pricePerUnit = onChainPrice;
+      } catch (readErr) {
+        console.error(
+          "[MarketplaceView] Error al consultar designs(tokenId) en el contrato:",
+          readErr
+        );
+        toast.error(
+          t("market.modelNotFound", { tokenId: targetTokenId }),
+          { id: toastId }
+        );
+        return;
       }
 
       if (!pricePerUnit) {
@@ -453,7 +434,9 @@ export default function MarketplaceView({
       const totalValueWei = pricePerUnit * BigInt(amount);
 
       if (totalValueWei <= 0n) {
-        toast.error("El monto de compra debe ser mayor a 0 ETH.", { id: toastId });
+        toast.error("El monto de compra debe ser mayor a 0 ETH.", {
+          id: toastId,
+        });
         return;
       }
 
@@ -464,19 +447,17 @@ export default function MarketplaceView({
         address: contractAddress,
         abi: DESIGN_REGISTRY_ABI,
         functionName: "buyDesign",
-        args: [BigInt(design.tokenId), BigInt(amount)],
+        args: [BigInt(targetTokenId), BigInt(amount)],
         value: totalValueWei,
       });
 
-      // 6. Esperar la confirmación y minado del bloque en la red
+      // 6. Esperar la confirmación y minado del bloque en la red con RPC público fijo
       toast.loading(t("market.confirmingBlock"), { id: toastId });
 
-      if (publicClient) {
-        await publicClient.waitForTransactionReceipt({ hash });
-      }
+      await publicSoneiumClient.waitForTransactionReceipt({ hash });
 
       // 7. Marcar como adquirido y actualizar datos on-chain
-      markTokenAsOwned(design.tokenId);
+      markTokenAsOwned(targetTokenId);
       toast.success(t("mint.txSuccess"), { id: toastId });
 
       // Sincronizar compra (+50 puntos y +1 purchases_count) en la tabla leaderboard de Supabase
@@ -490,14 +471,15 @@ export default function MarketplaceView({
       }
       setPurchaseNotice({
         type: "success",
-        design,
+        design: { ...design, tokenId: targetTokenId },
         txHash: hash,
         message: t("market.licenseAcquiredNotice", {
           format: design.format || "STL",
         }),
       });
 
-      refetch();
+      fetchDesignsFromRpc();
+      refetch?.();
     } catch (err) {
       console.error("Error al comprar licencia en el contrato:", err);
       const isUserRejected =

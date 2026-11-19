@@ -5,6 +5,7 @@ import {
   CONTRACT_ADDRESS,
   DESIGN_REGISTRY_ABI,
   isValidContractAddress,
+  publicSoneiumClient,
 } from "../config/contract";
 import { soneiumMinato } from "../config/wagmi";
 import {
@@ -477,8 +478,9 @@ export function useMissions({
 
         if (ids.length === 0) return false;
 
+        const client = publicClient || publicSoneiumClient;
         for (const tid of ids) {
-          const balance = await publicClient.readContract({
+          const balance = await client.readContract({
             address: contractAddress,
             abi: DESIGN_REGISTRY_ABI,
             functionName: "balanceOf",

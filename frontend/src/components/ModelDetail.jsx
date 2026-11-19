@@ -21,6 +21,7 @@ import {
   CONTRACT_ADDRESS,
   DESIGN_REGISTRY_ABI,
   isValidContractAddress,
+  publicSoneiumClient,
 } from "../config/contract";
 import {
   fetchMetadataFromIPFS,
@@ -102,73 +103,90 @@ export default function ModelDetail({
     let isCancelled = false;
 
     async function verifyContractAndMetadata() {
-      if (!id || isModerated || !publicClient || !isContractDeployed) return;
+      if (!id || isModerated || !isContractDeployed) return;
 
       const numericId = Number(id);
       if (Number.isNaN(numericId) || numericId <= 0) return;
 
       try {
-        // Verificar saldo del token ERC-1155 en la wallet conectada
+        // Verificar saldo del token ERC-1155 en la wallet conectada con RPC público fijo
         if (address) {
-          const bal = await publicClient.readContract({
-            address: contractAddress,
-            abi: DESIGN_REGISTRY_ABI,
-            functionName: "balanceOf",
-            args: [address, BigInt(numericId)],
-          });
-          if (!isCancelled && Number(bal) > 0) {
-            setHasErc1155Balance(true);
-          }
+          try {
+            const bal = await publicSoneiumClient.readContract({
+              address: contractAddress,
+              abi: DESIGN_REGISTRY_ABI,
+              functionName: "balanceOf",
+              args: [address, BigInt(numericId)],
+            });
+            if (!isCancelled && Number(bal) > 0) {
+              setHasErc1155Balance(true);
+            }
+          } catch {}
         }
 
-        // Si el modelo aún no estaba en el array global, consultarlo del contrato + IPFS
+        // Si el modelo aún no estaba en el estado local, consultarlo directamente desde el contrato vía RPC público
         if (!catalogModel) {
           setIsLoadingChain(true);
-          const allOnChain = await publicClient.readContract({
-            address: contractAddress,
-            abi: DESIGN_REGISTRY_ABI,
-            functionName: "getAllDesigns",
-          });
-          const match = Array.isArray(allOnChain)
-            ? allOnChain.find((d) => Number(d.tokenId) === numericId)
-            : null;
+          try {
+            const onChainDesign = await publicSoneiumClient.readContract({
+              address: contractAddress,
+              abi: DESIGN_REGISTRY_ABI,
+              functionName: "designs",
+              args: [BigInt(numericId)],
+            });
 
-          if (match) {
-            let meta = {};
-            try {
-              meta = await fetchMetadataFromIPFS(match.metadataURI);
-            } catch {}
+            const onChainPrice = onChainDesign?.price ?? onChainDesign?.[2];
+            const onChainActive = onChainDesign?.active ?? onChainDesign?.[6];
+            const onChainCreator = onChainDesign?.creator ?? onChainDesign?.[1];
+            const onChainUri = onChainDesign?.metadataURI ?? onChainDesign?.[3];
+            const onChainRoyalty = onChainDesign?.royaltyBps ?? onChainDesign?.[4];
+            const onChainTotalMinted = onChainDesign?.totalMinted ?? onChainDesign?.[5];
 
-            if (!isCancelled) {
-              setFetchedModel({
-                tokenId: Number(match.tokenId),
-                title:
-                  meta.title || meta.name || `Diseño 3D #${Number(match.tokenId)}`,
-                author: meta.author || match.creator,
-                creatorAddress: match.creator,
-                description:
-                  meta.description ||
-                  "Modelo 3D registrado en Soneium Minato Testnet.",
-                priceEth: formatEther(match.price),
-                royaltyBps: Number(match.royaltyBps),
-                totalMinted: Number(match.totalMinted),
-                format: meta.properties?.fileFormat || "STL",
-                fileSize: meta.properties?.fileSize || 0,
-                licenseType: meta.properties?.licenseType || "ERC-1155",
-                category: meta.properties?.category || "Pasatiempo y DIY",
-                originalFileName: meta.properties?.originalFileName || "",
-                modelCid: meta.modelCid || "",
-                modelUrl: meta.modelGatewayUrl || "",
-                photos: meta.photoGatewayUrls || [],
-                metadataUri: match.metadataURI,
-                color: "#6366F1",
-                isDemo: false,
-              });
+            if (
+              onChainActive &&
+              onChainCreator &&
+              onChainCreator !== "0x0000000000000000000000000000000000000000" &&
+              onChainUri
+            ) {
+              let meta = {};
+              try {
+                meta = await fetchMetadataFromIPFS(onChainUri);
+              } catch {}
+
+              if (!isCancelled) {
+                setFetchedModel({
+                  tokenId: numericId,
+                  title:
+                    meta.title || meta.name || `Diseño 3D #${numericId}`,
+                  author: meta.author || onChainCreator,
+                  creatorAddress: onChainCreator,
+                  description:
+                    meta.description ||
+                    "Modelo 3D registrado en Soneium Minato Testnet.",
+                  rawPrice: onChainPrice,
+                  priceEth: formatEther(onChainPrice || 0n),
+                  royaltyBps: Number(onChainRoyalty || 0),
+                  totalMinted: Number(onChainTotalMinted || 0),
+                  format: meta.properties?.fileFormat || "STL",
+                  fileSize: meta.properties?.fileSize || 0,
+                  licenseType: meta.properties?.licenseType || "ERC-1155",
+                  category: meta.properties?.category || "Pasatiempo y DIY",
+                  originalFileName: meta.properties?.originalFileName || "",
+                  modelCid: meta.modelCid || "",
+                  modelUrl: meta.modelGatewayUrl || "",
+                  photos: meta.photoGatewayUrls || [],
+                  metadataUri: onChainUri,
+                  color: "#6366F1",
+                  isDemo: false,
+                });
+              }
             }
+          } catch (readErr) {
+            console.error("[ModelDetail] Error al consultar diseño en Soneium Minato RPC:", readErr);
           }
         }
-      } catch {
-        // Si es un ID de demostración (ej. 101-104), ya se resuelve por catalogModel
+      } catch (err) {
+        console.error("[ModelDetail] Error en verifyContractAndMetadata:", err);
       } finally {
         if (!isCancelled) setIsLoadingChain(false);
       }
