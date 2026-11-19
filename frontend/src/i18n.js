@@ -107,17 +107,19 @@ const resources = {
         metadataUriLabel: "URI Metadatos JSON:",
         viewJson: "Ver JSON",
         onChainConfirmed: "¡Diseño acuñado on-chain en Soneium Minato! Hash: {{hash}}",
-        confirmedBadge: "MINTEO CONFIRMADO · HECHO",
-        confirmedTitle: "¡Diseño 3D Acuñado con Éxito!",
+        confirmedBadge: "MINTEADO / HECHO",
+        confirmedTitle: "¡Diseño 3D Minteado con Éxito!",
         confirmedSubtitle:
-          "El archivo 3D, fotos reales y metadatos están descentralizados en IPFS y la licencia ERC-1155 ha sido registrada en Soneium Minato.",
+          "El archivo 3D, fotos reales y metadatos están descentralizados en IPFS y la licencia ERC-1155 ha sido confirmada en Soneium Minato.",
         viewInMarketplace: "Ver en el Marketplace",
         viewMyProfile: "Mi Perfil de Creador",
-        mintAnother: "Mintear otro diseño 3D",
+        mintAnother: "Mintear otro diseño",
         viewOnBlockscout: "Ver en Blockscout",
         txHashLabel: "Hash de Transacción:",
         completedNotice:
           "Esta pieza ya fue minteada y registrada en la blockchain. Para publicar una nueva creación, utiliza el botón de abajo.",
+        preservedIpfs:
+          "Archivos anclados en IPFS conservados en memoria. No se volverán a subir al reintentar.",
         previewTitle: "Previsualización del Producto",
         previewFileLoaded: "Archivo 3D: {{name}} ({{size}} KB)",
         previewDemoHint: "Mostrando malla de demostración (sube un .STL o .3MF)",
@@ -137,6 +139,8 @@ const resources = {
           noCategory: "Debes seleccionar una categoría para tu diseño.",
           shortDescription:
             "La descripción es obligatoria y debe tener al menos 50 caracteres (incluye detalles como altura de capa, infill y soportes recomendados).",
+          pinataMaxUses:
+            "Se alcanzó el límite de uso de la clave de Pinata (MAX_USES_EXCEEDED / 403). Por favor renueva tu clave en el panel de Pinata o en las variables de entorno de Vercel.",
         },
       },
       viewer: {
@@ -489,17 +493,19 @@ const resources = {
         metadataUriLabel: "JSON Metadata URI:",
         viewJson: "View JSON",
         onChainConfirmed: "Design minted on-chain on Soneium Minato! Hash: {{hash}}",
-        confirmedBadge: "MINT CONFIRMED · DONE",
+        confirmedBadge: "MINTED / DONE",
         confirmedTitle: "3D Design Minted Successfully!",
         confirmedSubtitle:
-          "The 3D file, real photos, and metadata are pinned on IPFS and the ERC-1155 license is registered on Soneium Minato.",
+          "The 3D file, real photos, and metadata are pinned on IPFS and the ERC-1155 license is confirmed on Soneium Minato.",
         viewInMarketplace: "View in Marketplace",
         viewMyProfile: "My Creator Profile",
-        mintAnother: "Mint another 3D design",
+        mintAnother: "Mint another design",
         viewOnBlockscout: "View on Blockscout",
         txHashLabel: "Transaction Hash:",
         completedNotice:
           "This piece has been minted and registered on-chain. To publish a new creation, click the button below.",
+        preservedIpfs:
+          "Files already pinned to IPFS preserved in memory. They will not be re-uploaded on retry.",
         previewTitle: "Product Preview",
         previewFileLoaded: "3D File: {{name}} ({{size}} KB)",
         previewDemoHint: "Showing demo mesh (upload an .STL or .3MF)",
@@ -519,6 +525,8 @@ const resources = {
           noCategory: "You must select a category for your design.",
           shortDescription:
             "Description is required and must be at least 50 characters (include details like layer height, infill and recommended supports).",
+          pinataMaxUses:
+            "Pinata key usage limit reached (MAX_USES_EXCEEDED / 403). Please renew or update your key in the Pinata dashboard or Vercel environment variables.",
         },
       },
       viewer: {

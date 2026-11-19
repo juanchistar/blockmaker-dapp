@@ -167,6 +167,14 @@ let cachedPinataToken = null;
 let tokenExpiresAt = 0;
 
 /**
+ * Invalida la caché del token de Pinata (ej. cuando la clave alcanza MAX_USES_EXCEEDED o 403)
+ */
+export function clearPinataTokenCache() {
+  cachedPinataToken = null;
+  tokenExpiresAt = 0;
+}
+
+/**
  * Obtiene un token seguro para operar con Pinata IPFS.
  * 1. Intenta solicitar una Scoped Key temporal / token a la Vercel Serverless Function `/api/pinata-token`.
  * 2. Si la función no responde (ej. en desarrollo local con `vite dev`),
@@ -289,6 +297,22 @@ export async function uploadPhotoToIPFS(photoFile, title = "") {
 
   if (!response.ok) {
     const errorText = await response.text();
+    const isMaxUses =
+      response.status === 403 ||
+      errorText.includes("MAX_USES_EXCEEDED") ||
+      errorText.includes("usage limit");
+
+    if (isMaxUses) {
+      clearPinataTokenCache();
+      const limitErr = new Error(
+        `Error 403 MAX_USES_EXCEEDED en Pinata: ${errorText}`
+      );
+      limitErr.code = "MAX_USES_EXCEEDED";
+      limitErr.status = 403;
+      limitErr.rawMessage = errorText;
+      throw limitErr;
+    }
+
     throw new Error(
       `Error al subir foto a Pinata (${response.status}): ${errorText}`
     );
@@ -351,6 +375,22 @@ export async function uploadModelFileToIPFS(file, title = "") {
 
   if (!response.ok) {
     const errorText = await response.text();
+    const isMaxUses =
+      response.status === 403 ||
+      errorText.includes("MAX_USES_EXCEEDED") ||
+      errorText.includes("usage limit");
+
+    if (isMaxUses) {
+      clearPinataTokenCache();
+      const limitErr = new Error(
+        `Error 403 MAX_USES_EXCEEDED en Pinata: ${errorText}`
+      );
+      limitErr.code = "MAX_USES_EXCEEDED";
+      limitErr.status = 403;
+      limitErr.rawMessage = errorText;
+      throw limitErr;
+    }
+
     throw new Error(
       `Error al subir archivo 3D a Pinata (${response.status}): ${errorText}`
     );
@@ -482,6 +522,22 @@ export async function uploadMetadataJsonToIPFS({
 
   if (!response.ok) {
     const errorText = await response.text();
+    const isMaxUses =
+      response.status === 403 ||
+      errorText.includes("MAX_USES_EXCEEDED") ||
+      errorText.includes("usage limit");
+
+    if (isMaxUses) {
+      clearPinataTokenCache();
+      const limitErr = new Error(
+        `Error 403 MAX_USES_EXCEEDED en Pinata: ${errorText}`
+      );
+      limitErr.code = "MAX_USES_EXCEEDED";
+      limitErr.status = 403;
+      limitErr.rawMessage = errorText;
+      throw limitErr;
+    }
+
     throw new Error(
       `Error al subir JSON de metadatos a Pinata (${response.status}): ${errorText}`
     );
@@ -503,8 +559,8 @@ export async function uploadMetadataJsonToIPFS({
 /**
  * Flujo Completo de Almacenamiento en IPFS:
  * 1. Valida de antemano el archivo 3D (peso <= 50MB, magic bytes ZIP/STL).
- * 2. Sube el archivo 3D a Pinata.
- * 3. Valida y sube todas las fotos reales del producto a Pinata IPFS.
+ * 2. Sube el archivo 3D a Pinata (o reutiliza si ya fue subido en este intento).
+ * 3. Valida y sube todas las fotos reales del producto a Pinata IPFS (reutilizando las ya subidas).
  * 4. Genera y sube los metadatos JSON compatibles con ERC-1155 con los CIDs reales.
  */
 export async function uploadDesignToIPFS({
@@ -516,38 +572,84 @@ export async function uploadDesignToIPFS({
   category = "Pasatiempo y DIY",
   royaltyPercent = 5,
   printSettings = {},
+  existingUploads = {},
+  onProgressUpdate,
   onStatusChange,
 }) {
   await validate3DFileSecurity(file);
 
-  if (onStatusChange) {
-    onStatusChange(
-      "Paso 1/3: Subiendo archivo 3D (.STL / .3MF validado) a Pinata IPFS..."
-    );
+  const fileIdentifier = `${file.name}_${file.size}_${file.lastModified || 0}`;
+
+  // 1. Subir archivo 3D o reutilizar si ya fue anclado previamente
+  let modelResult = null;
+  if (
+    existingUploads?.modelResult?.modelCid &&
+    existingUploads?.modelFileId === fileIdentifier
+  ) {
+    modelResult = existingUploads.modelResult;
+    if (onStatusChange) {
+      onStatusChange(
+        `Paso 1/3: Modelo 3D ya presente en IPFS (${modelResult.modelCid.slice(0, 8)}...). Conservado.`
+      );
+    }
+  } else {
+    if (onStatusChange) {
+      onStatusChange(
+        "Paso 1/3: Subiendo archivo 3D (.STL / .3MF validado) a Pinata IPFS..."
+      );
+    }
+    modelResult = await uploadModelFileToIPFS(file, title);
+    if (onProgressUpdate) {
+      onProgressUpdate({
+        modelFileId: fileIdentifier,
+        modelResult,
+      });
+    }
   }
 
-  // 1. Subir archivo 3D
-  const modelResult = await uploadModelFileToIPFS(file, title);
-
-  // 2. Subir todas las fotos reales del producto a Pinata IPFS
+  // 2. Subir o reutilizar todas las fotos reales del producto
   const uploadedPhotos = [];
+  const existingPhotos = Array.isArray(existingUploads?.uploadedPhotos)
+    ? existingUploads.uploadedPhotos
+    : [];
+
   if (Array.isArray(photoFiles) && photoFiles.length > 0) {
     for (let i = 0; i < photoFiles.length; i++) {
       const currentPhoto = photoFiles[i];
       if (!currentPhoto) continue;
-      if (onStatusChange) {
-        onStatusChange(
-          `Paso 2/3: Subiendo foto real ${i + 1} de ${photoFiles.length} a Pinata IPFS...`
-        );
+      const photoId = `${currentPhoto.name}_${currentPhoto.size}_${currentPhoto.lastModified || 0}`;
+      const found = existingPhotos.find((p) => p.photoId === photoId && p.photoCid);
+
+      if (found) {
+        if (onStatusChange) {
+          onStatusChange(
+            `Paso 2/3: Foto real ${i + 1} de ${photoFiles.length} ya anclada (${found.photoCid.slice(0, 8)}...). Conservada.`
+          );
+        }
+        uploadedPhotos.push(found);
+      } else {
+        if (onStatusChange) {
+          onStatusChange(
+            `Paso 2/3: Subiendo foto real ${i + 1} de ${photoFiles.length} a Pinata IPFS...`
+          );
+        }
+        const photoRes = await uploadPhotoToIPFS(currentPhoto, title);
+        const savedPhoto = { photoId, ...photoRes };
+        uploadedPhotos.push(savedPhoto);
+        if (onProgressUpdate) {
+          onProgressUpdate({
+            modelFileId: fileIdentifier,
+            modelResult,
+            uploadedPhotos: [...uploadedPhotos],
+          });
+        }
       }
-      const photoRes = await uploadPhotoToIPFS(currentPhoto, title);
-      uploadedPhotos.push(photoRes);
     }
   }
 
   if (onStatusChange) {
     onStatusChange(
-      `Paso 3/3: Modelo 3D subido (CID: ${modelResult.modelCid.slice(0, 8)}...). Generando metadatos JSON...`
+      `Paso 3/3: Modelo 3D y fotos listos en IPFS. Generando metadatos JSON...`
     );
   }
 
@@ -572,6 +674,15 @@ export async function uploadDesignToIPFS({
     printSettings,
   });
 
+  if (onProgressUpdate) {
+    onProgressUpdate({
+      modelFileId: fileIdentifier,
+      modelResult,
+      uploadedPhotos: [...uploadedPhotos],
+      metadataResult,
+    });
+  }
+
   if (onStatusChange) {
     onStatusChange(
       "¡Almacenamiento de modelo 3D, fotos y metadatos en IPFS completado!"
@@ -579,6 +690,10 @@ export async function uploadDesignToIPFS({
   }
 
   return {
+    modelFileId: fileIdentifier,
+    modelResult,
+    uploadedPhotos,
+    metadataResult,
     modelCid: modelResult.modelCid,
     modelIpfsUri: modelResult.modelIpfsUri,
     modelGatewayUrl: modelResult.modelGatewayUrl,

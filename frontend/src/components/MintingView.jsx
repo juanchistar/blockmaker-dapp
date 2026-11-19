@@ -83,6 +83,14 @@ export default function MintingView({
   const [ipfsResult, setIpfsResult] = useState(null);
   const [mintedTokenId, setMintedTokenId] = useState(null);
 
+  // Caché de CIDs en memoria para no re-subir lo que ya quedó en IPFS si falla un paso posterior
+  const [pinnedProgress, setPinnedProgress] = useState({
+    modelFileId: null,
+    modelResult: null,
+    uploadedPhotos: [],
+    metadataResult: null,
+  });
+
   const { writeContractAsync, error: contractError } = useWriteContract();
 
   const handleResetForm = () => {
@@ -105,6 +113,12 @@ export default function MintingView({
     setIsConfirmed(false);
     setIpfsResult(null);
     setMintedTokenId(null);
+    setPinnedProgress({
+      modelFileId: null,
+      modelResult: null,
+      uploadedPhotos: [],
+      metadataResult: null,
+    });
     if (address) {
       setAuthor(`${address.slice(0, 6)}...${address.slice(-4)}`);
     } else {
@@ -131,6 +145,12 @@ export default function MintingView({
   const handleFileChange = async (selectedFile) => {
     setErrorMessage("");
     setIpfsResult(null);
+    setPinnedProgress((prev) => ({
+      ...prev,
+      modelFileId: null,
+      modelResult: null,
+      metadataResult: null,
+    }));
     if (!selectedFile) return;
 
     try {
@@ -305,7 +325,7 @@ export default function MintingView({
       const safeDescription = sanitizeTextInput(description);
       const safeCategory = sanitizeTextInput(category);
 
-      // Fase 2: Subir archivo 3D + fotos reales a Pinata, generar JSON de metadatos y subir JSON a IPFS
+      // Fase 2: Subir archivo 3D + fotos reales a Pinata, generar JSON de metadatos y subir JSON a IPFS (reutilizando CIDs ya anclados en memoria)
       const result = await uploadDesignToIPFS({
         file,
         photoFiles,
@@ -313,6 +333,13 @@ export default function MintingView({
         author: safeAuthor,
         description: safeDescription,
         category: safeCategory,
+        existingUploads: pinnedProgress,
+        onProgressUpdate: (progress) => {
+          setPinnedProgress((prev) => ({
+            ...prev,
+            ...progress,
+          }));
+        },
         onStatusChange: (msg) => {
           setStatusMessage(msg);
           toast.loading(msg, { id: toastId });
@@ -320,6 +347,13 @@ export default function MintingView({
       });
 
       setIpfsResult(result);
+      setPinnedProgress((prev) => ({
+        ...prev,
+        modelFileId: result.modelFileId,
+        modelResult: result.modelResult,
+        uploadedPhotos: result.uploadedPhotos,
+        metadataResult: result.metadataResult,
+      }));
 
       // Fase 1 + 3: Si el contrato está desplegado y la wallet conectada, acuñar en Soneium Minato
       let onChainTokenId = null;
@@ -427,10 +461,26 @@ export default function MintingView({
       }
     } catch (err) {
       console.error("Error durante el Minting:", err);
-      setErrorMessage(
-        err.shortMessage || err.message || t("mint.txCancelled")
-      );
-      toast.error(t("mint.txCancelled"), { id: toastId });
+      // Limpiar inmediatamente el estado en curso de "Paso 2/3..." para que no quede pegado como activo
+      setStatusMessage("");
+
+      const isMaxUses =
+        err.code === "MAX_USES_EXCEEDED" ||
+        err.status === 403 ||
+        err.message?.includes("MAX_USES_EXCEEDED") ||
+        err.message?.includes("usage limit") ||
+        err.rawMessage?.includes("MAX_USES_EXCEEDED") ||
+        err.rawMessage?.includes("usage limit");
+
+      if (isMaxUses) {
+        setErrorMessage(t("mint.errors.pinataMaxUses"));
+        toast.error(t("mint.errors.pinataMaxUses"), { id: toastId, duration: 6000 });
+      } else {
+        setErrorMessage(
+          err.shortMessage || err.message || t("mint.txCancelled")
+        );
+        toast.error(t("mint.txCancelled"), { id: toastId });
+      }
     } finally {
       setIsMinting(false);
     }
@@ -775,13 +825,23 @@ export default function MintingView({
 
           {/* Mensajes de Error o Progreso */}
           {(errorMessage || contractError) && (
-            <div className="p-4 rounded-2xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-              <span>
-                {errorMessage ||
-                  contractError?.shortMessage ||
-                  contractError?.message}
-              </span>
+            <div className="space-y-2.5">
+              <div className="p-4 rounded-2xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                <span>
+                  {errorMessage ||
+                    contractError?.shortMessage ||
+                    contractError?.message}
+                </span>
+              </div>
+
+              {/* Si ya hay archivos subidos a Pinata en memoria, avisar que no se pierden */}
+              {(pinnedProgress.modelResult || pinnedProgress.uploadedPhotos?.length > 0) && (
+                <div className="p-3.5 rounded-2xl bg-indigo-950/40 border border-indigo-500/30 text-indigo-300 text-xs flex items-center gap-2 animate-fadeIn">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{t("mint.preservedIpfs")}</span>
+                </div>
+              )}
             </div>
           )}
 

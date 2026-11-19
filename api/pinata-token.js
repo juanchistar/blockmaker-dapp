@@ -27,7 +27,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    // 1. Intentar generar una Scoped Key temporal de Pinata con permisos exclusivos de pinning
+    // 1. Intentar generar una Scoped Key temporal de Pinata con permisos exclusivos de pinning (sin límite artificial de maxUses)
     const pinataRes = await fetch(
       "https://api.pinata.cloud/users/generateApiKey",
       {
@@ -46,7 +46,6 @@ export default async function handler(req, res) {
               },
             },
           },
-          maxUses: 10,
         }),
       }
     );
