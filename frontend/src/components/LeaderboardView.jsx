@@ -18,7 +18,7 @@ import {
   ShoppingBag,
   Zap,
 } from "lucide-react";
-import { supabase, isSupabaseConfigured } from "../services/supabaseClient";
+import { supabase, isSupabaseConfigured, supabaseUrl } from "../services/supabaseClient";
 
 const ADMIN_WALLET = "0xd0f32e59f966e56e57b3d919b82a0b4a9a8Bb081".toLowerCase();
 
@@ -42,6 +42,11 @@ export default function LeaderboardView() {
 
     if (!isSupabaseConfigured() || !supabase) {
       setLoading(false);
+      setError({
+        message: "Supabase no está configurado en el frontend.",
+        code: "CONFIG_MISSING",
+        details: `Verificá que VITE_SUPABASE_ANON_KEY esté configurada en Vercel Settings > Environment Variables (URL activa: ${supabaseUrl}).`,
+      });
       return;
     }
 
@@ -53,13 +58,26 @@ export default function LeaderboardView() {
         .limit(100);
 
       if (sbError) {
-        throw sbError;
+        setError({
+          message: sbError.message || "Error al consultar la tabla leaderboard en Supabase.",
+          code: sbError.code || "SUPABASE_ERROR",
+          details: sbError.details || sbError.hint || null,
+        });
+        return;
       }
 
       setLeaderboardData(data || []);
     } catch (err) {
       console.error("[LeaderboardView] Error al cargar leaderboard:", err);
-      setError(err.message || "Error al conectar con la base de datos.");
+      setError({
+        message: err.message || "Error al conectar con la base de datos de Supabase.",
+        code: err.code || err.name || "NETWORK_ERROR",
+        details:
+          err.details ||
+          (err.message === "Failed to fetch"
+            ? "Error de conexión o bloqueo de red. Verificá que la URL sea https://nuzegscjkucmvfguiadt.supabase.co (con .co y no .cc)."
+            : err.stack || null),
+      });
     } finally {
       setLoading(false);
     }
@@ -356,10 +374,45 @@ export default function LeaderboardView() {
             <p className="text-xs text-gray-400">Cargando puntuaciones de Supabase...</p>
           </div>
         ) : error ? (
-          <div className="p-6 text-center space-y-2">
-            <ShieldAlert className="w-8 h-8 text-rose-400 mx-auto" />
-            <p className="text-sm font-semibold text-rose-300">No se pudo cargar el leaderboard</p>
-            <p className="text-xs text-gray-400">{error}</p>
+          <div className="p-6 max-w-xl mx-auto my-6 rounded-2xl bg-rose-950/20 border border-rose-500/30 text-center space-y-3">
+            <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
+            <div className="space-y-1">
+              <p className="text-base font-bold text-rose-300">
+                {error.message || "No se pudo cargar el leaderboard"}
+              </p>
+              {error.code && (
+                <div className="inline-block px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/30 font-mono text-xs text-rose-300 font-semibold">
+                  Código: {error.code}
+                </div>
+              )}
+            </div>
+
+            {error.details && (
+              <div className="p-3 rounded-xl bg-gray-950/80 border border-gray-800 text-left font-mono text-[11px] text-gray-300 space-y-1">
+                <span className="text-gray-500 block uppercase font-bold text-[10px]">Detalles técnicos:</span>
+                <p className="break-all whitespace-pre-wrap">{error.details}</p>
+              </div>
+            )}
+
+            {error.code === "42501" && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left text-xs text-amber-200 space-y-1">
+                <span className="font-bold text-amber-300">💡 Sugerencia RLS (Row Level Security):</span>
+                <p>
+                  Supabase bloquea la lectura anónima por defecto. Ejecutá en el <strong>SQL Editor</strong> de Supabase:
+                </p>
+                <code className="block p-2 rounded bg-gray-900 font-mono text-[11px] text-amber-300 select-all">
+                  CREATE POLICY "Allow public read" ON leaderboard FOR SELECT USING (true);
+                </code>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={fetchLeaderboard}
+              className="mt-2 px-4 py-2 rounded-xl bg-gray-800 hover:bg-gray-750 text-white text-xs font-semibold transition"
+            >
+              Reintentar Consulta
+            </button>
           </div>
         ) : leaderboardData.length === 0 ? (
           <div className="p-12 text-center space-y-3">

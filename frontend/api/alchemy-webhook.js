@@ -118,14 +118,15 @@ export default async function handler(req, res) {
     console.log(`[Alchemy Webhook] Total de actividades recibidas: ${activities.length}`);
 
     // Configurar cliente de Supabase con permisos de servicio (Service Role Key)
-    const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const rawSupabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "https://nuzegscjkucmvfguiadt.supabase.co";
+    const supabaseUrl = rawSupabaseUrl.trim().replace(".supabase.cc", ".supabase.co").replace(/\/+$/, "");
+    const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 
     let supabase = null;
     if (supabaseUrl && supabaseServiceKey) {
       supabase = createClient(supabaseUrl, supabaseServiceKey);
     } else {
-      console.warn("[Alchemy Webhook] ⚠️ Supabase no configurado en variables de entorno (VITE_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY faltantes).");
+      console.warn("[Alchemy Webhook] ⚠️ Supabase no configurado en variables de entorno (SUPABASE_SERVICE_ROLE_KEY faltante).");
     }
 
     for (let index = 0; index < activities.length; index++) {

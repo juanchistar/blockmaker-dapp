@@ -128,7 +128,47 @@ export default function ModelViewer({
   const [wireframe, setWireframe] = useState(false);
   const [rotate, setRotate] = useState(autoRotate);
   const [color, setColor] = useState(initialColor);
+  const [contextLost, setContextLost] = useState(false);
+  const [canvasKey, setCanvasKey] = useState(0);
   const controlsRef = useRef(null);
+  const rendererRef = useRef(null);
+
+  const handleCreated = ({ gl }) => {
+    rendererRef.current = gl;
+    const canvas = gl.domElement;
+
+    const onContextLost = (event) => {
+      // Imprescindible para que el navegador permita la restauración del contexto WebGL
+      event.preventDefault();
+      console.warn("[ModelViewer] WebGL Context Lost detectado. Se previene la pérdida permanente.");
+      setContextLost(true);
+    };
+
+    const onContextRestored = () => {
+      console.log("[ModelViewer] WebGL Context Restored detectado. Reinicializando lienzo 3D.");
+      setContextLost(false);
+      setCanvasKey((prev) => prev + 1);
+    };
+
+    canvas.addEventListener("webglcontextlost", onContextLost, false);
+    canvas.addEventListener("webglcontextrestored", onContextRestored, false);
+
+    gl.__cleanupContextListeners = () => {
+      canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
+    };
+  };
+
+  useEffect(() => {
+    return () => {
+      if (rendererRef.current) {
+        if (rendererRef.current.__cleanupContextListeners) {
+          rendererRef.current.__cleanupContextListeners();
+        }
+        rendererRef.current.dispose();
+      }
+    };
+  }, []);
 
   const geometryResource = useMemo(
     () => getGeometryResource({ modelFile, modelUrl, presetFallback }),
@@ -244,11 +284,39 @@ export default function ModelViewer({
         </div>
       )}
 
+      {/* Fallback limpio ante pérdida temporal de contexto WebGL por ahorro de recursos */}
+      {contextLost && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-4 bg-gray-950/90 backdrop-blur-sm text-center space-y-2.5">
+          <div className="w-9 h-9 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <Sparkles className="w-4 h-4 animate-pulse" />
+          </div>
+          <p className="text-xs font-semibold text-gray-200">
+            El navegador pausó el renderizado 3D para optimizar memoria
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setContextLost(false);
+              setCanvasKey((k) => k + 1);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition shadow-md shadow-indigo-600/25"
+          >
+            Reactivar Visor 3D
+          </button>
+        </div>
+      )}
+
       {/* Lienzo Three.js con fondo oscuro sólido liso (#030712), Suspense y Auto-Rotación */}
       <Canvas
+        key={canvasKey}
+        onCreated={handleCreated}
         shadows
         camera={{ position: [3.0, 2.2, 3.5], fov: 40 }}
-        gl={{ antialias: true, preserveDrawingBuffer: true }}
+        gl={{
+          antialias: true,
+          preserveDrawingBuffer: true,
+          powerPreference: "default",
+        }}
       >
         <color attach="background" args={["#030712"]} />
         <ambientLight intensity={0.85} />

@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useRef, useState, useEffect } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Float, Edges } from "@react-three/drei";
 
@@ -75,14 +75,62 @@ function AnimatedShapes() {
 /**
  * Componente: Hero3DBackground
  * Fondo 3D sutil y decorativo posicionado detrás del contenido del Hero.
+ * Maneja eventos de pérdida y restauración del contexto WebGL sin interrumpir la UI.
  */
 export function Hero3DBackground() {
+  const [contextLost, setContextLost] = useState(false);
+  const [canvasKey, setCanvasKey] = useState(0);
+  const rendererRef = useRef(null);
+
+  const handleCreated = ({ gl }) => {
+    rendererRef.current = gl;
+    const canvas = gl.domElement;
+
+    const onContextLost = (event) => {
+      // Imprescindible para que el navegador permita la restauración del contexto WebGL
+      event.preventDefault();
+      console.warn("[Hero3DBackground] WebGL Context Lost detectado.");
+      setContextLost(true);
+    };
+
+    const onContextRestored = () => {
+      console.log("[Hero3DBackground] WebGL Context Restored detectado. Remontando escena 3D.");
+      setContextLost(false);
+      setCanvasKey((k) => k + 1);
+    };
+
+    canvas.addEventListener("webglcontextlost", onContextLost, false);
+    canvas.addEventListener("webglcontextrestored", onContextRestored, false);
+
+    gl.__cleanupContextListeners = () => {
+      canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
+    };
+  };
+
+  useEffect(() => {
+    return () => {
+      if (rendererRef.current) {
+        if (rendererRef.current.__cleanupContextListeners) {
+          rendererRef.current.__cleanupContextListeners();
+        }
+        rendererRef.current.dispose();
+      }
+    };
+  }, []);
+
+  if (contextLost) {
+    return null;
+  }
+
   return (
     <div className="absolute inset-0 z-0 opacity-40 pointer-events-none">
       <Canvas
+        key={canvasKey}
+        onCreated={handleCreated}
         camera={{ position: [0, 0, 5.5], fov: 45 }}
         dpr={[1, 1.5]}
-        gl={{ antialias: true, alpha: true }}
+        gl={{ antialias: true, alpha: true, powerPreference: "default" }}
       >
         <ambientLight intensity={0.6} />
         <directionalLight position={[5, 5, 5]} intensity={1.2} color="#818cf8" />

@@ -48,19 +48,6 @@ export default function App() {
 
   const isContractReady = isValidContractAddress(contractAddress);
 
-  // Sincronizar dirección del contrato si ya fue desplegado y guardado en el servidor Vite
-  useEffect(() => {
-    fetch("/api/contract-address")
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.address && isValidContractAddress(data.address)) {
-          saveContractAddress(data.address);
-          setContractAddress(data.address);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
   const handleDesignMinted = (newDesign) => {
     setLocalMintedDesigns((prev) => [newDesign, ...prev]);
   };
@@ -165,17 +152,6 @@ export default function App() {
       if (receipt.contractAddress) {
         saveContractAddress(receipt.contractAddress);
         setContractAddress(receipt.contractAddress);
-
-        await fetch("/api/contract-address", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            address: receipt.contractAddress,
-            txHash: hash,
-            deployer: address,
-          }),
-        }).catch(() => {});
-
         setDeployStatus("¡Contrato desplegado con éxito!");
       }
     } catch (err) {

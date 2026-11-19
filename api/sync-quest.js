@@ -35,12 +35,13 @@ export default async function handler(req, res) {
   const pointsDelta = Math.max(0, Number(points) || 0);
 
   // Inicializar Supabase con Service Role Key
-  const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const rawSupabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "https://nuzegscjkucmvfguiadt.supabase.co";
+  const supabaseUrl = rawSupabaseUrl.trim().replace(".supabase.cc", ".supabase.co").replace(/\/+$/, "");
+  const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 
-  if (!supabaseUrl || !supabaseServiceKey) {
+  if (!supabaseServiceKey) {
     console.warn(
-      "[Sync-Quest] ⚠️ Supabase no está configurado en las variables de entorno de Vercel (VITE_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY faltantes)."
+      "[Sync-Quest] ⚠️ Supabase no está configurado en las variables de entorno de Vercel (SUPABASE_SERVICE_ROLE_KEY faltante)."
     );
     return res.status(200).json({
       success: false,
