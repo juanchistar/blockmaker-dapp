@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useAccount, usePublicClient } from "wagmi";
+import { useAccount, usePublicClient, useChainId } from "wagmi";
 import { formatEther } from "viem";
 import toast from "react-hot-toast";
 import {
@@ -15,6 +15,8 @@ import {
   Sparkles,
   FileCode2,
   Flag,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
 import {
@@ -31,6 +33,7 @@ import {
 import { recordInspectedModel } from "../services/questsTracker";
 import { isTokenHidden } from "../utils/moderation";
 import { soneiumMinato } from "../config/wagmi";
+import { SONEIUM_MINATO_CHAIN_ID } from "../utils/networkSwitch";
 
 function formatFileSize(design) {
   if (!design) return null;
@@ -61,7 +64,11 @@ export default function ModelDetail({
   const { t } = useTranslation();
   const { id } = useParams();
   const navigate = useNavigate();
-  const { address } = useAccount();
+  const { address, isConnected } = useAccount();
+  const chainId = useChainId();
+  const isWrongNetwork = Boolean(
+    isConnected && chainId && chainId !== SONEIUM_MINATO_CHAIN_ID
+  );
   const publicClient = usePublicClient({ chainId: soneiumMinato.id });
   const isContractDeployed = isValidContractAddress(contractAddress);
 
@@ -734,43 +741,63 @@ export default function ModelDetail({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={isThisBuying}
-                  onClick={() => onBuy?.(model, licenseAmount)}
-                  className="w-full py-3.5 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2"
-                >
-                  {isThisBuying ? (
-                    <>
-                      <svg
-                        className="animate-spin h-4 w-4 text-white shrink-0"
-                        xmlns="http://www.w3.org/2000/svg"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                      >
-                        <circle
-                          className="opacity-25"
-                          cx="12"
-                          cy="12"
-                          r="10"
-                          stroke="currentColor"
-                          strokeWidth="4"
-                        />
-                        <path
-                          className="opacity-75"
-                          fill="currentColor"
-                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                        />
-                      </svg>
-                      <span>{t("card.processing")}</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShoppingBag className="w-4 h-4" />
-                      <span>{t("card.buyPrice", { price: totalPrice })}</span>
-                    </>
-                  )}
-                </button>
+                {isWrongNetwork ? (
+                  <div className="space-y-2.5 p-3.5 rounded-2xl bg-amber-950/40 border border-amber-500/40">
+                    <div className="flex items-center gap-2 text-amber-300 text-xs font-semibold">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+                      <span>{t("wallet.wrongNetworkTitle")}</span>
+                    </div>
+                    <p className="text-[11px] text-amber-200/90 leading-relaxed">
+                      {t("wallet.wrongNetworkBanner")}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onBuy?.(model, licenseAmount)}
+                      className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-500 hover:to-rose-500 text-white font-semibold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>{t("wallet.switchNetworkToBuy")}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isThisBuying}
+                    onClick={() => onBuy?.(model, licenseAmount)}
+                    className="w-full py-3.5 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2"
+                  >
+                    {isThisBuying ? (
+                      <>
+                        <svg
+                          className="animate-spin h-4 w-4 text-white shrink-0"
+                          xmlns="http://www.w3.org/2000/svg"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                        >
+                          <circle
+                            className="opacity-25"
+                            cx="12"
+                            cy="12"
+                            r="10"
+                            stroke="currentColor"
+                            strokeWidth="4"
+                          />
+                          <path
+                            className="opacity-75"
+                            fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                          />
+                        </svg>
+                        <span>{t("card.processing")}</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>{t("card.buyPrice", { price: totalPrice })}</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             )}
           </div>

@@ -1,8 +1,8 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { useAccount, useDisconnect } from "wagmi";
+import { useAccount, useDisconnect, useChainId, useSwitchChain } from "wagmi";
 import toast, { Toaster } from "react-hot-toast";
 import {
   Box,
@@ -23,7 +23,13 @@ import {
   ChevronDown,
   Mail,
   Trophy,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
+import {
+  switchToSoneiumMinato,
+  SONEIUM_MINATO_CHAIN_ID,
+} from "../utils/networkSwitch";
 
 const NAV_ITEMS = [
   { id: "home", labelKey: "nav.home", descKey: "nav.homeDesc", icon: Home },
@@ -54,6 +60,42 @@ export default function Layout({
   const { address } = useAccount();
   const { disconnect } = useDisconnect();
   const account = address; // Variable con la wallet conectada
+
+  const chainId = useChainId();
+  const { switchChainAsync, isPending: isSwitchingChain } = useSwitchChain();
+  const isWrongNetwork = Boolean(
+    address && chainId && chainId !== SONEIUM_MINATO_CHAIN_ID
+  );
+
+  const autoSwitchPromptedRef = useRef(false);
+
+  // Sugerir o forzar automáticamente el cambio a Soneium Minato Testnet al conectar o al detectar red distinta
+  useEffect(() => {
+    if (address && chainId && chainId !== SONEIUM_MINATO_CHAIN_ID && !autoSwitchPromptedRef.current) {
+      autoSwitchPromptedRef.current = true;
+      switchToSoneiumMinato({ switchChainAsync })
+        .then(() => {
+          toast.success(t("wallet.networkSwitched"));
+        })
+        .catch((err) => {
+          console.warn("[Layout] Cambio automático a Soneium Minato no completado:", err);
+        });
+    } else if (address && chainId === SONEIUM_MINATO_CHAIN_ID) {
+      autoSwitchPromptedRef.current = false;
+    }
+  }, [address, chainId, switchChainAsync, t]);
+
+  const handleManualSwitch = async () => {
+    try {
+      await switchToSoneiumMinato({ switchChainAsync });
+      toast.success(t("wallet.networkSwitched"));
+    } catch (err) {
+      console.error("[Layout] Error al cambiar a Soneium Minato:", err);
+      if (err?.code !== 4001 && !err?.message?.includes("rejected")) {
+        toast.error(t("wallet.networkSwitchError"));
+      }
+    }
+  };
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
@@ -246,13 +288,15 @@ export default function Layout({
                       >
                         {t("wallet.connect")}
                       </button>
-                    ) : chain.unsupported ? (
+                    ) : chain.unsupported || chain.id !== SONEIUM_MINATO_CHAIN_ID ? (
                       <button
-                        onClick={openChainModal}
+                        onClick={handleManualSwitch}
                         type="button"
-                        className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-semibold shadow-md transition flex items-center gap-2"
+                        className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 text-white text-xs sm:text-sm font-semibold shadow-md transition flex items-center gap-2"
+                        title={t("wallet.wrongNetworkNotice")}
                       >
-                        {t("wallet.wrongNetwork")}
+                        <AlertTriangle className="w-4 h-4 shrink-0 text-amber-200" />
+                        <span>{t("wallet.switchToSoneium")}</span>
                       </button>
                     ) : (
                       <div className="flex items-center gap-2">
@@ -601,6 +645,40 @@ export default function Layout({
 
       {/* 3. ÁREA DE CONTENIDO PRINCIPAL AMPLIA Y CON ESPACIADO RESPIRABLE */}
       <div className="pt-20 lg:pl-[250px] flex-1 flex flex-col min-w-0">
+        {/* Banner Global de Advertencia de Red Incorrecta */}
+        {isWrongNetwork && (
+          <div className="bg-gradient-to-r from-amber-950/90 via-rose-950/90 to-amber-950/90 border-b border-amber-500/40 px-4 sm:px-6 py-3 text-xs sm:text-sm text-amber-200 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xl z-20">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+              <div>
+                <p className="font-semibold text-white">
+                  {t("wallet.wrongNetworkTitle")}
+                </p>
+                <p className="text-[11px] sm:text-xs text-amber-300/90">
+                  {t("wallet.wrongNetworkBanner")}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleManualSwitch}
+              disabled={isSwitchingChain}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-semibold text-xs shadow-lg shadow-indigo-600/30 transition flex items-center gap-2 shrink-0 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${
+                  isSwitchingChain ? "animate-spin" : ""
+                }`}
+              />
+              <span>
+                {isSwitchingChain
+                  ? t("wallet.switchingNetwork")
+                  : t("wallet.switchToSoneium")}
+              </span>
+            </button>
+          </div>
+        )}
+
         <main className="flex-1 max-w-[1440px] w-full mx-auto px-5 sm:px-8 lg:px-10 py-8">
           {children}
         </main>

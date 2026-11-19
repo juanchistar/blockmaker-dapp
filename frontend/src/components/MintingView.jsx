@@ -6,6 +6,8 @@ import {
   useAccount,
   useWriteContract,
   usePublicClient,
+  useChainId,
+  useSwitchChain,
 } from "wagmi";
 import { parseEther } from "viem";
 import toast from "react-hot-toast";
@@ -24,6 +26,8 @@ import {
   Camera,
   Loader2,
   ShoppingBag,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
 import {
@@ -46,6 +50,10 @@ import {
 } from "../config/contract";
 import { soneiumMinato } from "../config/wagmi";
 import { syncLeaderboardActivity } from "../services/leaderboardSync";
+import {
+  switchToSoneiumMinato,
+  SONEIUM_MINATO_CHAIN_ID,
+} from "../utils/networkSwitch";
 
 export default function MintingView({
   contractAddress = CONTRACT_ADDRESS,
@@ -55,6 +63,11 @@ export default function MintingView({
   const navigate = useNavigate();
   const isContractDeployed = isValidContractAddress(contractAddress);
   const { address, isConnected } = useAccount();
+  const chainId = useChainId();
+  const { switchChainAsync, isPending: isSwitchingChain } = useSwitchChain();
+  const isWrongNetwork = Boolean(
+    isConnected && chainId && chainId !== SONEIUM_MINATO_CHAIN_ID
+  );
   const publicClient = usePublicClient({ chainId: soneiumMinato.id });
 
   const [file, setFile] = useState(null);
@@ -288,6 +301,24 @@ export default function MintingView({
     setStatusMessage("");
     setIsConfirmed(false);
     setTxHash("");
+
+    if (!isConnected || !address) {
+      toast.error(t("wallet.connect"));
+      return;
+    }
+
+    if (isWrongNetwork) {
+      toast.error(t("wallet.wrongNetworkBanner"));
+      try {
+        await switchToSoneiumMinato({ switchChainAsync });
+        toast.success(t("wallet.networkSwitched"));
+      } catch (err) {
+        if (err?.code !== 4001 && !err?.message?.includes("rejected")) {
+          toast.error(t("wallet.networkSwitchError"));
+        }
+      }
+      return;
+    }
 
     if (!file) {
       setErrorMessage(t("mint.errors.noFile"));
@@ -1038,46 +1069,87 @@ export default function MintingView({
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={isMinting || photoFiles.length === 0}
-                className={`w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-semibold text-sm shadow-xl shadow-indigo-600/25 transition flex items-center justify-center gap-2.5 ${
-                  isMinting || photoFiles.length === 0
-                    ? "opacity-50 cursor-not-allowed"
-                    : ""
-                }`}
-              >
-                {isMinting ? (
-                  <>
-                    <svg
-                      className="animate-spin h-4 w-4 text-white shrink-0"
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                    >
-                      <circle
-                        className="opacity-25"
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="currentColor"
-                        strokeWidth="4"
-                      />
-                      <path
-                        className="opacity-75"
-                        fill="currentColor"
-                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                      />
-                    </svg>
-                    <span>{t("mint.minting")}</span>
-                  </>
-                ) : (
-                  <>
-                    <FileCode2 className="w-4 h-4" />
-                    <span>{t("mint.submit")}</span>
-                  </>
-                )}
-              </button>
+              {isWrongNetwork ? (
+                <div className="space-y-3 p-4 rounded-2xl bg-amber-950/40 border border-amber-500/40 shadow-xl">
+                  <div className="flex items-center gap-2.5 text-amber-300 text-xs sm:text-sm font-semibold">
+                    <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+                    <span>{t("wallet.wrongNetworkTitle")}</span>
+                  </div>
+                  <p className="text-xs text-amber-200/90 leading-relaxed">
+                    {t("wallet.wrongNetworkBanner")}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={isSwitchingChain}
+                    onClick={async () => {
+                      try {
+                        await switchToSoneiumMinato({ switchChainAsync });
+                        toast.success(t("wallet.networkSwitched"));
+                      } catch (err) {
+                        if (
+                          err?.code !== 4001 &&
+                          !err?.message?.includes("rejected")
+                        ) {
+                          toast.error(t("wallet.networkSwitchError"));
+                        }
+                      }
+                    }}
+                    className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-500 hover:to-rose-500 text-white font-semibold text-sm shadow-xl shadow-amber-600/25 transition flex items-center justify-center gap-2"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 ${
+                        isSwitchingChain ? "animate-spin" : ""
+                      }`}
+                    />
+                    <span>
+                      {isSwitchingChain
+                        ? t("wallet.switchingNetwork")
+                        : t("wallet.switchNetworkToMint")}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={isMinting || photoFiles.length === 0}
+                  className={`w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-semibold text-sm shadow-xl shadow-indigo-600/25 transition flex items-center justify-center gap-2.5 ${
+                    isMinting || photoFiles.length === 0
+                      ? "opacity-50 cursor-not-allowed"
+                      : ""
+                  }`}
+                >
+                  {isMinting ? (
+                    <>
+                      <svg
+                        className="animate-spin h-4 w-4 text-white shrink-0"
+                        xmlns="http://www.w3.org/2000/svg"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                      >
+                        <circle
+                          className="opacity-25"
+                          cx="12"
+                          cy="12"
+                          r="10"
+                          stroke="currentColor"
+                          strokeWidth="4"
+                        />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                        />
+                      </svg>
+                      <span>{t("mint.minting")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <FileCode2 className="w-4 h-4" />
+                      <span>{t("mint.submit")}</span>
+                    </>
+                  )}
+                </button>
+              )}
             </>
           )}
         </form>

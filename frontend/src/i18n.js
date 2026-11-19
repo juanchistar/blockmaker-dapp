@@ -31,6 +31,16 @@ const resources = {
       wallet: {
         connect: "Conectar Billetera",
         wrongNetwork: "Red Incorrecta",
+        wrongNetworkTitle: "Red no admitida detectada",
+        wrongNetworkBanner:
+          "Estás conectado a una red distinta a Soneium Minato Testnet (Chain ID 1946). Para mintear o adquirir licencias en el Marketplace, debés cambiar de red.",
+        wrongNetworkNotice: "Red no admitida. Cambiá a Soneium Minato Testnet para operar.",
+        switchToSoneium: "Cambiar a Soneium Minato Testnet",
+        switchNetworkToMint: "Cambiar a Soneium Minato para Mintear",
+        switchNetworkToBuy: "Cambiar a Soneium Minato para Comprar",
+        switchingNetwork: "Cambiando a Soneium Minato...",
+        networkSwitched: "Conectado a Soneium Minato Testnet con éxito.",
+        networkSwitchError: "No se pudo cambiar a Soneium Minato Testnet.",
         connected: "Wallet Conectada",
         copyAddress: "Copiar dirección",
         addressCopied: "Dirección copiada al portapapeles",
@@ -417,6 +427,16 @@ const resources = {
       wallet: {
         connect: "Connect Wallet",
         wrongNetwork: "Wrong Network",
+        wrongNetworkTitle: "Unsupported Network Detected",
+        wrongNetworkBanner:
+          "You are connected to a network other than Soneium Minato Testnet (Chain ID 1946). To mint or buy licenses, you must switch networks.",
+        wrongNetworkNotice: "Unsupported network. Switch to Soneium Minato Testnet to operate.",
+        switchToSoneium: "Switch to Soneium Minato Testnet",
+        switchNetworkToMint: "Switch to Soneium Minato to Mint",
+        switchNetworkToBuy: "Switch to Soneium Minato to Buy",
+        switchingNetwork: "Switching to Soneium Minato...",
+        networkSwitched: "Successfully connected to Soneium Minato Testnet.",
+        networkSwitchError: "Could not switch to Soneium Minato Testnet.",
         connected: "Wallet Connected",
         copyAddress: "Copy address",
         addressCopied: "Address copied to clipboard",

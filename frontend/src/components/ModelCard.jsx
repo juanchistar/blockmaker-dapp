@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useAccount } from "wagmi";
+import { useAccount, useChainId } from "wagmi";
 import {
   Box,
   Image as ImageIcon,
   ShoppingBag,
   Download,
+  RefreshCw,
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
 import {
@@ -14,6 +15,7 @@ import {
   getFallbackIpfsGatewayUrl,
 } from "../services/pinataService";
 import { recordInspectedModel } from "../services/questsTracker";
+import { SONEIUM_MINATO_CHAIN_ID } from "../utils/networkSwitch";
 
 /**
  * Formatea bytes o cadena de peso de archivo (ej. "1.4 MB" o "556 KB")
@@ -52,7 +54,11 @@ export default function ModelCard({
   onSelectCreator,
 }) {
   const { t } = useTranslation();
-  const { address } = useAccount();
+  const { address, isConnected } = useAccount();
+  const chainId = useChainId();
+  const isWrongNetwork = Boolean(
+    isConnected && chainId && chainId !== SONEIUM_MINATO_CHAIN_ID
+  );
   const [is3DViewActive, setIs3DViewActive] = useState(false);
   // 0 = gateway primario (Pinata), 1 = gateway IPFS público secundario (ipfs.io), 2 = SVG de respaldo
   const [imgFallbackStage, setImgFallbackStage] = useState(0);
@@ -295,6 +301,16 @@ export default function ModelCard({
                   <span>{t("card.downloadFormat", { format: design.format })}</span>
                 </>
               )}
+            </button>
+          ) : isWrongNetwork ? (
+            <button
+              type="button"
+              onClick={() => onBuy(design, 1)}
+              title={t("wallet.wrongNetworkNotice")}
+              className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-500 hover:to-rose-500 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5 shadow-md shadow-amber-600/20"
+            >
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{t("wallet.switchNetworkToBuy")}</span>
             </button>
           ) : (
             <button

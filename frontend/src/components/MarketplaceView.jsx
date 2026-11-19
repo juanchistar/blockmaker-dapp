@@ -26,6 +26,8 @@ import {
   Info,
   SearchX,
   RotateCcw,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
 import ModelCard from "./ModelCard";
@@ -51,6 +53,10 @@ import { getPresetStlUrl } from "../utils/stlGenerator";
 import { isTokenHidden } from "../utils/moderation";
 import { soneiumMinato } from "../config/wagmi";
 import { syncLeaderboardActivity } from "../services/leaderboardSync";
+import {
+  switchToSoneiumMinato,
+  SONEIUM_MINATO_CHAIN_ID,
+} from "../utils/networkSwitch";
 
 const MARKETPLACE_CATEGORIES = [
   "Para usted",
@@ -97,6 +103,9 @@ export default function MarketplaceView({
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
   const { switchChainAsync } = useSwitchChain();
+  const isWrongNetwork = Boolean(
+    isConnected && chainId && chainId !== SONEIUM_MINATO_CHAIN_ID
+  );
   const publicClient = usePublicClient({ chainId: soneiumMinato.id });
 
   // Soporta estado controlado desde App.jsx o estado local de respaldo
@@ -378,10 +387,20 @@ export default function MarketplaceView({
     setBuyingTokenId(targetTokenId);
 
     try {
-      // Si la wallet conectada está en otra red, solicitar cambio a Soneium Minato
-      if (chainId !== soneiumMinato.id && switchChainAsync) {
-        toast.loading("Cambiando a Soneium Minato Testnet...", { id: toastId });
-        await switchChainAsync({ chainId: soneiumMinato.id });
+      // Si la wallet conectada está en otra red, forzar cambio antes de proseguir
+      if (chainId !== SONEIUM_MINATO_CHAIN_ID) {
+        toast.loading(t("wallet.switchingNetwork"), { id: toastId });
+        try {
+          await switchToSoneiumMinato({ switchChainAsync });
+        } catch (switchErr) {
+          toast.dismiss(toastId);
+          setIsBuying(false);
+          setBuyingTokenId(null);
+          if (switchErr?.code !== 4001 && !switchErr?.message?.includes("rejected")) {
+            toast.error(t("wallet.networkSwitchError"));
+          }
+          return;
+        }
       }
 
       // 4. Verificación de existencia real y estado activo del diseño en el contrato usando RPC público fijo
@@ -1019,24 +1038,47 @@ export default function MarketplaceView({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={isBuying}
-                      onClick={async () => {
-                        const target = selectedDesign;
-                        const qty = licenseAmount;
-                        setSelectedDesign(null);
-                        await handleBuyLicense(target, qty);
-                      }}
-                      className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2"
-                    >
-                      <ShoppingBag className="w-4 h-4" />
-                      <span>
-                        {isBuying
-                          ? t("card.processing")
-                          : t("market.buyAndUnlock")}
-                      </span>
-                    </button>
+                    {isWrongNetwork ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await switchToSoneiumMinato({ switchChainAsync });
+                            toast.success(t("wallet.networkSwitched"));
+                          } catch (err) {
+                            if (
+                              err?.code !== 4001 &&
+                              !err?.message?.includes("rejected")
+                            ) {
+                              toast.error(t("wallet.networkSwitchError"));
+                            }
+                          }
+                        }}
+                        className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-500 hover:to-rose-500 text-white font-semibold text-sm shadow-lg shadow-amber-600/25 transition flex items-center justify-center gap-2"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                        <span>{t("wallet.switchNetworkToBuy")}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBuying}
+                        onClick={async () => {
+                          const target = selectedDesign;
+                          const qty = licenseAmount;
+                          setSelectedDesign(null);
+                          await handleBuyLicense(target, qty);
+                        }}
+                        className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2"
+                      >
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>
+                          {isBuying
+                            ? t("card.processing")
+                            : t("market.buyAndUnlock")}
+                        </span>
+                      </button>
+                    )}
                   </>
                 )}
               </div>
