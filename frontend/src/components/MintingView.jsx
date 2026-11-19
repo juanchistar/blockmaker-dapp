@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import imageCompression from "browser-image-compression";
 import {
@@ -22,6 +23,7 @@ import {
   Box,
   Camera,
   Loader2,
+  ShoppingBag,
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
 import {
@@ -49,6 +51,7 @@ export default function MintingView({
   onDesignMinted,
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const isContractDeployed = isValidContractAddress(contractAddress);
   const { address, isConnected } = useAccount();
   const publicClient = usePublicClient({ chainId: soneiumMinato.id });
@@ -78,8 +81,36 @@ export default function MintingView({
   const [txHash, setTxHash] = useState("");
   const [isConfirmed, setIsConfirmed] = useState(false);
   const [ipfsResult, setIpfsResult] = useState(null);
+  const [mintedTokenId, setMintedTokenId] = useState(null);
 
   const { writeContractAsync, error: contractError } = useWriteContract();
+
+  const handleResetForm = () => {
+    setFile(null);
+    setFileFormat("STL");
+    setPhotoFiles([]);
+    setPhotoPreviews([]);
+    setPreviewTab("3d");
+    setActivePhotoIndex(0);
+    setTitle("");
+    setDescription("");
+    setCategory("");
+    setPriceEth("0.02");
+    setInitialSupply("10");
+    setRoyaltyPercent("5");
+    setStatusMessage("");
+    setErrorMessage("");
+    setIsMinting(false);
+    setTxHash("");
+    setIsConfirmed(false);
+    setIpfsResult(null);
+    setMintedTokenId(null);
+    if (address) {
+      setAuthor(`${address.slice(0, 6)}...${address.slice(-4)}`);
+    } else {
+      setAuthor("");
+    }
+  };
 
   // Autocompletar dirección de wallet como autor si está conectada
   useEffect(() => {
@@ -346,9 +377,13 @@ export default function MintingView({
           });
         }
       } else {
+        setIsConfirmed(true);
         setStatusMessage(t("mint.ipfsPinnedOnly"));
         toast.success(t("mint.txSuccess"), { id: toastId });
       }
+
+      const createdTokenId = onChainTokenId ?? Date.now();
+      setMintedTokenId(createdTokenId);
 
       // Resolver únicamente URLs reales de IPFS (nunca blob: ni objetos File locales)
       const ipfsPhotos = (
@@ -362,7 +397,7 @@ export default function MintingView({
       // Agregar al catálogo local para visualización y descarga inmediata en el Marketplace
       if (onDesignMinted) {
         onDesignMinted({
-          tokenId: onChainTokenId ?? Date.now(),
+          tokenId: createdTokenId,
           title: safeTitle,
           author: safeAuthor,
           creatorAddress: address || "",
@@ -423,7 +458,10 @@ export default function MintingView({
           <button
             type="button"
             onClick={handleLoadSampleStl}
-            className="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 text-xs font-medium transition flex items-center gap-1.5"
+            disabled={isMinting || isConfirmed}
+            className={`self-start sm:self-auto px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 text-xs font-medium transition flex items-center gap-1.5 ${
+              isMinting || isConfirmed ? "opacity-40 cursor-not-allowed" : ""
+            }`}
           >
             <Wand2 className="w-3.5 h-3.5" />
             <span>{t("upload.loadSample")}</span>
@@ -431,6 +469,14 @@ export default function MintingView({
         </div>
 
         <form onSubmit={handleUploadAndMint} className="space-y-5">
+          {isConfirmed && (
+            <div className="p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-200 text-xs flex items-center gap-2.5 animate-fadeIn">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>{t("mint.completedNotice")}</span>
+            </div>
+          )}
+
+          <fieldset disabled={isMinting || isConfirmed} className="space-y-5">
           {/* 1. Dropzone de Archivo 3D con soporte Click + Drag & Drop */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
@@ -725,6 +771,7 @@ export default function MintingView({
               <span className="font-mono font-semibold">{blockMakerFee} ETH</span>
             </div>
           </div>
+          </fieldset>
 
           {/* Mensajes de Error o Progreso */}
           {(errorMessage || contractError) && (
@@ -738,104 +785,235 @@ export default function MintingView({
             </div>
           )}
 
-          {statusMessage && (
+          {statusMessage && !isConfirmed && (
             <div className="p-4 rounded-2xl bg-indigo-950/60 border border-indigo-500/40 text-indigo-200 text-xs flex items-center gap-2.5">
               <Sparkles className="w-4 h-4 shrink-0 text-indigo-400 animate-pulse" />
               <span>{statusMessage}</span>
             </div>
           )}
 
-          {/* Resultado de IPFS Pinata */}
-          {ipfsResult && (
-            <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500/40 text-xs space-y-2">
-              <div className="flex items-center gap-2 text-emerald-300 font-semibold">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{t("mint.ipfsSuccessTitle")}</span>
-              </div>
-              <div className="space-y-1 text-slate-300 font-mono text-[11px]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate">
-                    {t("mint.modelCidLabel")} {ipfsResult.modelCid}
-                  </span>
-                  <a
-                    href={ipfsResult.modelGatewayUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0"
-                  >
-                    <span>{t("mint.viewOnIpfs")}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+          {/* Estado Confirmado (Post-Mint) */}
+          {isConfirmed ? (
+            <div className="rounded-2xl bg-gradient-to-br from-emerald-950/80 via-gray-900 to-gray-950 border-2 border-emerald-500/60 p-5 sm:p-6 shadow-2xl shadow-emerald-950/50 space-y-4 animate-fadeIn">
+              {/* Encabezado con ícono verde de tilde */}
+              <div className="flex items-start gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-400 shrink-0 shadow-lg shadow-emerald-900/30">
+                  <CheckCircle2 className="w-6 h-6 text-emerald-400" />
                 </div>
-                {ipfsResult.photoUris?.length > 0 && (
-                  <div className="text-cyan-300">
-                    {t("mint.photosPinned", { count: ipfsResult.photoUris.length })}
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-[10px] font-mono font-bold tracking-wider text-emerald-300 uppercase">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>{t("mint.confirmedBadge")}</span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                    {t("mint.confirmedTitle")}
+                  </h3>
+                  <p className="text-xs text-gray-300 leading-relaxed">
+                    {t("mint.confirmedSubtitle")}
+                  </p>
+                </div>
+              </div>
+
+              {/* Enlaces de IPFS y Blockchain conservados */}
+              <div className="p-3.5 rounded-xl bg-gray-950/80 border border-emerald-500/30 space-y-2 font-mono text-[11px]">
+                {ipfsResult?.modelCid && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-gray-300 truncate">
+                      {t("mint.modelCidLabel")} {ipfsResult.modelCid}
+                    </span>
+                    <a
+                      href={ipfsResult.modelGatewayUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 shrink-0 font-sans font-semibold text-xs transition"
+                    >
+                      <span>{t("mint.viewOnIpfs")}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate">
-                    {t("mint.metadataUriLabel")} {ipfsResult.metadataUri}
-                  </span>
-                  <a
-                    href={ipfsResult.metadataGatewayUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0"
+
+                {ipfsResult?.photoUris?.length > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-cyan-300 truncate">
+                      {t("mint.photosPinned", { count: ipfsResult.photoUris.length })}
+                    </span>
+                    {ipfsResult.photoGatewayUrls?.[0] && (
+                      <a
+                        href={ipfsResult.photoGatewayUrls[0]}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1 shrink-0 font-sans font-semibold text-xs transition"
+                      >
+                        <span>{t("mint.viewOnIpfs")}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {ipfsResult?.metadataUri && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-gray-300 truncate">
+                      {t("mint.metadataUriLabel")} {ipfsResult.metadataUri}
+                    </span>
+                    <a
+                      href={ipfsResult.metadataGatewayUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 shrink-0 font-sans font-semibold text-xs transition"
+                    >
+                      <span>{t("mint.viewJson")}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                )}
+
+                {txHash && (
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-800/80">
+                    <span className="text-emerald-300 truncate">
+                      {t("mint.txHashLabel")} {txHash.slice(0, 10)}...{txHash.slice(-8)}
+                    </span>
+                    <a
+                      href={`https://soneium-minato.blockscout.com/tx/${txHash}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1 shrink-0 font-sans font-semibold text-xs transition"
+                    >
+                      <span>{t("mint.viewOnBlockscout")}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {/* Botones de acción claros */}
+              <div className="pt-2 space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(mintedTokenId ? `/model/${mintedTokenId}` : "/")
+                    }
+                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-emerald-900/30 transition flex items-center justify-center gap-2"
                   >
-                    <span>{t("mint.viewJson")}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+                    <ShoppingBag className="w-4 h-4" />
+                    <span>{t("mint.viewInMarketplace")}</span>
+                  </button>
+
+                  {address && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/creator/${encodeURIComponent(address)}`)
+                      }
+                      className="w-full py-3 px-4 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 hover:text-white font-semibold text-xs sm:text-sm border border-gray-700/60 shadow-md transition flex items-center justify-center gap-2"
+                    >
+                      <Sparkles className="w-4 h-4 text-indigo-400" />
+                      <span>{t("mint.viewMyProfile")}</span>
+                    </button>
+                  )}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={handleResetForm}
+                  className="w-full py-2.5 px-4 rounded-xl bg-gray-900/90 hover:bg-gray-800 text-gray-400 hover:text-gray-200 font-medium text-xs border border-gray-800 transition flex items-center justify-center gap-2"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>{t("mint.mintAnother")}</span>
+                </button>
               </div>
             </div>
-          )}
+          ) : (
+            <>
+              {/* Resultado intermedio de IPFS Pinata antes de confirmar */}
+              {ipfsResult && (
+                <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500/40 text-xs space-y-2">
+                  <div className="flex items-center gap-2 text-emerald-300 font-semibold">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{t("mint.ipfsSuccessTitle")}</span>
+                  </div>
+                  <div className="space-y-1 text-slate-300 font-mono text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {t("mint.modelCidLabel")} {ipfsResult.modelCid}
+                      </span>
+                      <a
+                        href={ipfsResult.modelGatewayUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0"
+                      >
+                        <span>{t("mint.viewOnIpfs")}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                    {ipfsResult.photoUris?.length > 0 && (
+                      <div className="text-cyan-300">
+                        {t("mint.photosPinned", { count: ipfsResult.photoUris.length })}
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {t("mint.metadataUriLabel")} {ipfsResult.metadataUri}
+                      </span>
+                      <a
+                        href={ipfsResult.metadataGatewayUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0"
+                      >
+                        <span>{t("mint.viewJson")}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              )}
 
-          {isConfirmed && txHash && (
-            <div className="p-4 rounded-2xl bg-emerald-950/60 border border-emerald-400 text-emerald-200 text-xs">
-              {t("mint.onChainConfirmed", { hash: txHash })}
-            </div>
+              <button
+                type="submit"
+                disabled={isMinting || photoFiles.length === 0}
+                className={`w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-semibold text-sm shadow-xl shadow-indigo-600/25 transition flex items-center justify-center gap-2.5 ${
+                  isMinting || photoFiles.length === 0
+                    ? "opacity-50 cursor-not-allowed"
+                    : ""
+                }`}
+              >
+                {isMinting ? (
+                  <>
+                    <svg
+                      className="animate-spin h-4 w-4 text-white shrink-0"
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                    >
+                      <circle
+                        className="opacity-25"
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        stroke="currentColor"
+                        strokeWidth="4"
+                      />
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      />
+                    </svg>
+                    <span>{t("mint.minting")}</span>
+                  </>
+                ) : (
+                  <>
+                    <FileCode2 className="w-4 h-4" />
+                    <span>{t("mint.submit")}</span>
+                  </>
+                )}
+              </button>
+            </>
           )}
-
-          <button
-            type="submit"
-            disabled={isMinting || photoFiles.length === 0}
-            className={`w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-semibold text-sm shadow-xl shadow-indigo-600/25 transition flex items-center justify-center gap-2.5 ${
-              isMinting || photoFiles.length === 0
-                ? "opacity-50 cursor-not-allowed"
-                : ""
-            }`}
-          >
-            {isMinting ? (
-              <>
-                <svg
-                  className="animate-spin h-4 w-4 text-white shrink-0"
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  />
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  />
-                </svg>
-                <span>{t("mint.minting")}</span>
-              </>
-            ) : (
-              <>
-                <FileCode2 className="w-4 h-4" />
-                <span>{t("mint.submit")}</span>
-              </>
-            )}
-          </button>
         </form>
       </div>
 
