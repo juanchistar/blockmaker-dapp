@@ -3,12 +3,19 @@
  * y misiones (quests) con la tabla `public.leaderboard` de Supabase a través del endpoint `/api/sync-quest`.
  */
 
+let debounceTimer = null;
+let pendingBatch = null;
+
 export async function syncLeaderboardActivity({
   walletAddress,
   type = "quest",
   questId,
   points,
   txHash,
+  completedQuestIds,
+  totalPoints,
+  mintsCount,
+  purchasesCount,
 }) {
   if (!walletAddress) {
     console.warn("[LeaderboardSync] Se intentó sincronizar sin walletAddress.");
@@ -18,9 +25,15 @@ export async function syncLeaderboardActivity({
   const payload = {
     walletAddress: walletAddress.toLowerCase().trim(),
     type,
-    questId,
+    questId: questId !== undefined && questId !== null ? String(questId) : undefined,
     points: points !== undefined ? Number(points) : undefined,
     txHash: txHash || undefined,
+    completedQuestIds: Array.isArray(completedQuestIds)
+      ? completedQuestIds.map(String)
+      : undefined,
+    totalPoints: totalPoints !== undefined ? Number(totalPoints) : undefined,
+    mintsCount: mintsCount !== undefined ? Number(mintsCount) : undefined,
+    purchasesCount: purchasesCount !== undefined ? Number(purchasesCount) : undefined,
   };
 
   try {
@@ -45,22 +58,37 @@ export async function syncLeaderboardActivity({
         error: data.error || `HTTP ${res.status}`,
         code: data.code,
         details: data.details,
+        hint: data.hint,
       };
     }
 
-    if (data.alreadyCompleted) {
-      console.log(
-        `[LeaderboardSync] ℹ️ Quest ${questId} ya estaba registrada en Supabase para ${walletAddress}.`
-      );
-    } else {
-      console.log(
-        `[LeaderboardSync] ✅ Guardado en Supabase (${type}): ${walletAddress} -> Total pts: ${data.updatedPoints} | Minteos: ${data.mintsCount} | Compras: ${data.purchasesCount}`
-      );
-    }
+    console.log(
+      `[LeaderboardSync] ✅ Guardado en Supabase (${type}): ${walletAddress} -> Total pts: ${data.updatedPoints} | Quests: ${data.completedQuests?.length || 0}`
+    );
 
     return data;
   } catch (err) {
     console.error(`[LeaderboardSync] ❌ Excepción de red al contactar /api/sync-quest:`, err);
     return { success: false, error: err.message };
   }
+}
+
+/**
+ * Sincronización debounced para agrupar múltiples quests en un solo upsert batch
+ */
+export function debouncedSyncQuests(params, delayMs = 600) {
+  if (!params?.walletAddress) return;
+
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+  }
+
+  pendingBatch = params;
+
+  debounceTimer = setTimeout(() => {
+    if (pendingBatch) {
+      syncLeaderboardActivity(pendingBatch);
+      pendingBatch = null;
+    }
+  }, delayMs);
 }

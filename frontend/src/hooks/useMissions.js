@@ -12,7 +12,7 @@ import {
   getCreatorMaxDownloads,
   checkCreatorOnChainSales,
 } from "../services/questsTracker";
-import { syncLeaderboardActivity } from "../services/leaderboardSync";
+import { syncLeaderboardActivity, debouncedSyncQuests } from "../services/leaderboardSync";
 
 export const INITIAL_MISSIONS = [
   // 1. Actividad Diaria
@@ -294,17 +294,29 @@ export function useMissions({
     loadMissionsForWallet(connectedAccount)
   );
 
-  // Helper interno para sincronizar una quest completada con Supabase
-  const syncQuestWithSupabase = useCallback((wallet, questId, points) => {
-    if (!wallet || questId === undefined || questId === null) return;
-    syncLeaderboardActivity({
-      walletAddress: wallet,
-      type: "quest",
-      questId,
-      points: Number(points) || 0,
-    });
-  }, []);
+  // Helper interno para sincronizar misiones agrupadas con Supabase
+  const syncQuestsBatchWithSupabase = useCallback(
+    (wallet, missionsList) => {
+      if (!wallet || !Array.isArray(missionsList)) return;
+      const completed = missionsList.filter((m) => m.isCompleted);
+      if (completed.length === 0) return;
 
+      const completedQuestIds = completed.map((m) => String(m.id));
+      const totalPoints = completed.reduce(
+        (acc, m) => acc + (Number(m.points) || 0),
+        0
+      );
+
+      debouncedSyncQuests({
+        walletAddress: wallet,
+        type: "batch_sync",
+        totalPoints,
+        completedQuestIds,
+        mintsCount: creatorModels?.length || 0,
+      });
+    },
+    [creatorModels]
+  );
 
   // 2. Al cambiar la wallet conectada, recargar el progreso específico de esa wallet
   useEffect(() => {
@@ -313,14 +325,11 @@ export function useMissions({
     setInspectedCount(getInspectedModels(connectedAccount).length);
     setMaxDownloadsCount(getCreatorMaxDownloads(connectedAccount, creatorModels));
 
-    // Sincronizar en segundo plano misiones completadas con Supabase
+    // Sincronizar de forma agrupada y debounced todas las misiones completadas en un solo upsert
     if (connectedAccount && Array.isArray(updatedMissions)) {
-      const completed = updatedMissions.filter((m) => m.isCompleted);
-      completed.forEach((m) => {
-        syncQuestWithSupabase(connectedAccount, m.id, m.points);
-      });
+      syncQuestsBatchWithSupabase(connectedAccount, updatedMissions);
     }
-  }, [connectedAccount, syncQuestWithSupabase]);
+  }, [connectedAccount, syncQuestsBatchWithSupabase]);
 
   // 3. Escuchar eventos de interacción 3D y descargas en tiempo real
   useEffect(() => {
@@ -370,9 +379,9 @@ export function useMissions({
           console.error("Error al persistir misión completada:", err);
         }
 
-        // Sincronizar quest en Supabase inmediatamente
+        // Sincronizar estado completo de quests en Supabase de forma agrupada
         if (connectedAccount) {
-          syncQuestWithSupabase(connectedAccount, target.id, target.points);
+          syncQuestsBatchWithSupabase(connectedAccount, updated);
         }
 
         if (customToast) {
@@ -387,7 +396,7 @@ export function useMissions({
         return updated;
       });
     },
-    [connectedAccount, syncQuestWithSupabase]
+    [connectedAccount, syncQuestsBatchWithSupabase]
   );
 
   // 5. Auto-verificación de Minteo: Si creatorModels.length > 0, completa la misión id: 3
