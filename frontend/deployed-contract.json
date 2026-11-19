@@ -1,7 +1,6 @@
 {
-  "address": "0x3c612a46b26ed10b4e4c905a877d64fdde17db7a",
-  "txHash": "0xbded495bf2dcec9e552dcc16922afc411d06fef95d5a9d8e5df9d4bd72e44ebb",
-  "deployer": "0xd0f391f7452FaEAAf68e18001f540095551Bb081",
+  "address": "0x284AA6Ef4eab7345a451603Cf25ae67ddCa81E7F",
+  "deployer": "0x2a72D317Cbfb32Af01b41e8a00ea7ff917ff16ab",
   "network": "Soneium Minato Testnet (1946)",
-  "deployedAt": "2026-11-16T15:34:16.785Z"
+  "deployedAt": "2026-11-19T18:00:00.000Z"
 }

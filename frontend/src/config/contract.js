@@ -3,12 +3,13 @@ import artifact from "./DesignRegistry3DArtifact.json";
 import { soneiumMinato } from "./wagmi";
 
 const STORAGE_KEY = "blockmaker_soneium_contract_address";
+const LEGACY_CONTRACT_ADDRESS = "0x3c612a46b26ed10b4e4c905a877d64fdde17db7a";
 
 export const SONEIUM_RPC_URL = "https://rpc.minato.soneium.org";
 
 export const ENV_CONTRACT_ADDRESS =
   import.meta.env.VITE_CONTRACT_ADDRESS ||
-  "0x3c612a46b26ed10b4e4c905a877d64fdde17db7a";
+  "0x284AA6Ef4eab7345a451603Cf25ae67ddCa81E7F";
 
 export const publicSoneiumClient = createPublicClient({
   chain: soneiumMinato,
@@ -18,6 +19,11 @@ export const publicSoneiumClient = createPublicClient({
 export function getSavedContractAddress() {
   if (typeof window !== "undefined") {
     const saved = window.localStorage.getItem(STORAGE_KEY);
+    // Limpiar automáticamente dirección obsoleta en clientes que visitaron la app antes
+    if (saved && saved.toLowerCase() === LEGACY_CONTRACT_ADDRESS.toLowerCase()) {
+      window.localStorage.removeItem(STORAGE_KEY);
+      return ENV_CONTRACT_ADDRESS;
+    }
     if (saved && saved.startsWith("0x") && saved.length === 42) {
       return saved;
     }

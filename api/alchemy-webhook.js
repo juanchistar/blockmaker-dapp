@@ -13,7 +13,10 @@
 import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
 
-const TARGET_CONTRACT = "0x3c612a46b26ed10b4e4c905a877d64fdde17db7a";
+const TARGET_CONTRACT =
+  (process.env.VITE_CONTRACT_ADDRESS ||
+    process.env.CONTRACT_ADDRESS ||
+    "0x284AA6Ef4eab7345a451603Cf25ae67ddCa81E7F").toLowerCase();
 
 /**
  * Valida la firma HMAC-SHA256 enviada en el encabezado x-alchemy-signature.
