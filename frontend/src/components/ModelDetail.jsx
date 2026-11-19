@@ -25,7 +25,7 @@ import {
 import {
   fetchMetadataFromIPFS,
   resolveIpfsUrl,
-  getFallbackIpfsGatewayUrl,
+  getFallbackIpfsGatewayUrls,
 } from "../services/pinataService";
 import { recordInspectedModel } from "../services/questsTracker";
 import { isTokenHidden } from "../utils/moderation";
@@ -281,11 +281,16 @@ export default function ModelDetail({
     (model.image ? [model.image] : []);
 
   const resolvedPhotos = rawPhotoSources
-    .map((item) => ({
-      raw: item,
-      primaryUrl: resolveIpfsUrl(item),
-      fallbackUrl: getFallbackIpfsGatewayUrl(item),
-    }))
+    .map((item) => {
+      const primaryUrl = resolveIpfsUrl(item);
+      const fallbacks = getFallbackIpfsGatewayUrls(item);
+      return {
+        raw: item,
+        primaryUrl,
+        fallbacks,
+        urls: [primaryUrl, ...fallbacks].filter(Boolean),
+      };
+    })
     .filter((entry) => Boolean(entry.primaryUrl));
 
   const hasPhotos = resolvedPhotos.length > 0;
@@ -295,20 +300,18 @@ export default function ModelDetail({
   const activeStage = photoStageMap[safeActiveIdx] || 0;
   const isActiveLoaded = Boolean(photoLoadedMap[safeActiveIdx]);
   const activeDisplayUrl =
-    activeStage === 1 && activePhotoEntry?.fallbackUrl
-      ? activePhotoEntry.fallbackUrl
-      : activePhotoEntry?.primaryUrl || "";
+    activePhotoEntry?.urls && activeStage < activePhotoEntry.urls.length
+      ? activePhotoEntry.urls[activeStage]
+      : "";
 
   const handlePhotoError = (idx, entry) => {
     const currentStage = photoStageMap[idx] || 0;
-    if (
-      currentStage === 0 &&
-      entry?.fallbackUrl &&
-      entry.fallbackUrl !== entry.primaryUrl
-    ) {
-      setPhotoStageMap((prev) => ({ ...prev, [idx]: 1 }));
+    const maxStages = entry?.urls?.length || 1;
+    if (currentStage < maxStages - 1) {
+      setPhotoStageMap((prev) => ({ ...prev, [idx]: currentStage + 1 }));
+      setPhotoLoadedMap((prev) => ({ ...prev, [idx]: false }));
     } else {
-      setPhotoStageMap((prev) => ({ ...prev, [idx]: 2 }));
+      setPhotoStageMap((prev) => ({ ...prev, [idx]: 999 }));
       setPhotoLoadedMap((prev) => ({ ...prev, [idx]: true }));
     }
   };
@@ -403,13 +406,13 @@ export default function ModelDetail({
           {viewMode === "photos" && hasPhotos ? (
             <div className="space-y-3">
               <div className="relative h-[400px] sm:h-[500px] rounded-2xl overflow-hidden bg-gray-950 flex items-center justify-center">
-                {activeStage < 2 && activeDisplayUrl ? (
+                {activeStage < (activePhotoEntry?.urls?.length || 1) && activeDisplayUrl ? (
                   <>
                     {!isActiveLoaded && (
                       <div className="absolute inset-0 bg-gray-950/80 flex flex-col items-center justify-center gap-2 z-10">
                         <div className="w-8 h-8 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
                         <span className="text-xs text-gray-400">
-                          Cargando imagen desde IPFS...
+                          {t("detail.loadingImage", { defaultValue: "Cargando imagen desde IPFS..." })}
                         </span>
                       </div>
                     )}
@@ -417,6 +420,7 @@ export default function ModelDetail({
                       key={`${safeActiveIdx}-${activeStage}-${activeDisplayUrl}`}
                       src={activeDisplayUrl}
                       alt={model.title}
+                      loading="lazy"
                       onLoad={() =>
                         setPhotoLoadedMap((prev) => ({
                           ...prev,
@@ -426,7 +430,9 @@ export default function ModelDetail({
                       onError={() =>
                         handlePhotoError(safeActiveIdx, activePhotoEntry)
                       }
-                      className="max-h-full max-w-full object-contain transition-opacity duration-300"
+                      className={`max-h-full max-w-full object-contain transition-opacity duration-300 ${
+                        isActiveLoaded ? "opacity-100" : "opacity-0"
+                      }`}
                     />
                   </>
                 ) : (
@@ -438,7 +444,10 @@ export default function ModelDetail({
                       {model.title}
                     </h4>
                     <p className="text-xs text-gray-400 leading-relaxed">
-                      La imagen se está propagando en la red IPFS o el gateway tardó en responder.
+                      {t("detail.imagePropagating", {
+                        defaultValue:
+                          "La imagen se está propagando en la red IPFS o el gateway tardó en responder.",
+                      })}
                     </p>
                     <div className="flex items-center gap-2 pt-1">
                       <button
@@ -455,7 +464,7 @@ export default function ModelDetail({
                         }}
                         className="px-3.5 py-1.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-semibold transition"
                       >
-                        Reintentar carga
+                        {t("detail.retryImage", { defaultValue: "Reintentar carga" })}
                       </button>
                       <button
                         type="button"
@@ -463,7 +472,7 @@ export default function ModelDetail({
                         className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition flex items-center gap-1.5"
                       >
                         <Box className="w-3.5 h-3.5" />
-                        <span>Ver en 3D</span>
+                        <span>{t("detail.viewIn3D", { defaultValue: "Ver en 3D" })}</span>
                       </button>
                     </div>
                   </div>
@@ -475,9 +484,10 @@ export default function ModelDetail({
                   {resolvedPhotos.map((entry, idx) => {
                     const thumbStage = photoStageMap[idx] || 0;
                     const thumbUrl =
-                      thumbStage === 1 && entry.fallbackUrl
-                        ? entry.fallbackUrl
+                      entry.urls && thumbStage < entry.urls.length
+                        ? entry.urls[thumbStage]
                         : entry.primaryUrl;
+                    const isThumbFailed = thumbStage >= (entry.urls?.length || 1);
                     return (
                       <button
                         key={entry.primaryUrl || idx}
@@ -489,10 +499,11 @@ export default function ModelDetail({
                             : "opacity-60 hover:opacity-100"
                         }`}
                       >
-                        {thumbStage < 2 ? (
+                        {!isThumbFailed ? (
                           <img
                             src={thumbUrl}
                             alt={`${model.title} ${idx + 1}`}
+                            loading="lazy"
                             onError={() => handlePhotoError(idx, entry)}
                             className="w-full h-full object-cover"
                           />

@@ -137,13 +137,30 @@ export function resolveIpfsUrl(uriOrCid) {
 }
 
 /**
+ * Devuelve una lista de URLs de gateways IPFS de respaldo
+ * (ipfs.io, gateway.pinata.cloud, dweb.link, cloudflare-ipfs)
+ * en caso de que el gateway primario tarde o falle al cargar una imagen.
+ */
+export function getFallbackIpfsGatewayUrls(uriOrCid) {
+  const cidPath = extractIpfsCidPath(uriOrCid);
+  if (!cidPath) return [];
+  const primary = resolveIpfsUrl(uriOrCid);
+  const candidates = [
+    `https://gateway.pinata.cloud/ipfs/${cidPath}`,
+    `https://ipfs.io/ipfs/${cidPath}`,
+    `https://dweb.link/ipfs/${cidPath}`,
+    `https://cloudflare-ipfs.com/ipfs/${cidPath}`,
+  ];
+  return candidates.filter((u) => u && u !== primary);
+}
+
+/**
  * Devuelve una URL de gateway IPFS público secundario de respaldo (ipfs.io)
  * en caso de que el gateway primario tarde o falle al cargar una imagen.
  */
 export function getFallbackIpfsGatewayUrl(uriOrCid) {
-  const cidPath = extractIpfsCidPath(uriOrCid);
-  if (!cidPath) return "";
-  return `https://ipfs.io/ipfs/${cidPath}`;
+  const fallbacks = getFallbackIpfsGatewayUrls(uriOrCid);
+  return fallbacks[0] || "";
 }
 
 let cachedPinataToken = null;

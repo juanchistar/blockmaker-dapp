@@ -109,12 +109,16 @@ export default function LeaderboardView() {
 
   const handleCopy = (wallet) => {
     navigator.clipboard.writeText(wallet);
-    toast.success(t("wallet.addressCopied", { defaultValue: "Dirección copiada" }));
+    toast.success(t("leaderboard.toastCopied", { defaultValue: "Dirección copiada" }));
   };
 
   const handleExportCSV = () => {
     if (!isAdmin) {
-      toast.error("Solo la wallet administradora puede exportar el snapshot.");
+      toast.error(
+        t("leaderboard.toastAdminOnly", {
+          defaultValue: "Solo la wallet administradora puede exportar el snapshot.",
+        })
+      );
       return;
     }
 
@@ -161,10 +165,19 @@ export default function LeaderboardView() {
       link.click();
       document.body.removeChild(link);
 
-      toast.success("Snapshot CSV descargado con éxito.", { icon: "📊" });
+      toast.success(
+        t("leaderboard.toastExportSuccess", {
+          defaultValue: "Snapshot CSV descargado con éxito.",
+        }),
+        { icon: "📊" }
+      );
     } catch (err) {
       console.error("Error al exportar CSV:", err);
-      toast.error("Error al generar el archivo CSV.");
+      toast.error(
+        t("leaderboard.toastExportError", {
+          defaultValue: "Error al generar el archivo CSV.",
+        })
+      );
     } finally {
       setIsExporting(false);
     }
@@ -207,7 +220,7 @@ export default function LeaderboardView() {
               onClick={fetchLeaderboard}
               disabled={loading}
               className="p-2.5 rounded-xl bg-gray-800/80 hover:bg-gray-800 text-gray-300 hover:text-white transition border border-gray-700/60 shadow-sm"
-              title="Refrescar ranking"
+              title={t("leaderboard.refreshTooltip", { defaultValue: "Refrescar ranking" })}
             >
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-indigo-400" : ""}`} />
             </button>
@@ -221,7 +234,11 @@ export default function LeaderboardView() {
                 className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-emerald-900/30 transition flex items-center gap-2"
               >
                 <Download className="w-4 h-4" />
-                <span>{isExporting ? "Exportando..." : "Exportar Snapshot CSV"}</span>
+                <span>
+                  {isExporting
+                    ? t("leaderboard.exporting", { defaultValue: "Exportando..." })
+                    : t("leaderboard.exportCsv", { defaultValue: "Exportar Snapshot CSV" })}
+                </span>
               </button>
             )}
           </div>
@@ -230,23 +247,33 @@ export default function LeaderboardView() {
         {/* Barra de Estadísticas Rápidas */}
         <div className="relative z-10 mt-6 pt-6 border-t border-gray-800/80 grid grid-cols-2 sm:grid-cols-3 gap-4">
           <div className="p-3 rounded-2xl bg-gray-950/50 border border-gray-800/60">
-            <span className="text-[11px] text-gray-400 block font-medium">Wallets Activas</span>
+            <span className="text-[11px] text-gray-400 block font-medium">
+              {t("leaderboard.activeWallets", { defaultValue: "Wallets Activas" })}
+            </span>
             <span className="text-xl sm:text-2xl font-bold font-mono text-white">
               {leaderboardData.length}
             </span>
           </div>
 
           <div className="p-3 rounded-2xl bg-gray-950/50 border border-gray-800/60">
-            <span className="text-[11px] text-gray-400 block font-medium">Puntos Totales</span>
+            <span className="text-[11px] text-gray-400 block font-medium">
+              {t("leaderboard.totalPoints", { defaultValue: "Puntos Totales" })}
+            </span>
             <span className="text-xl sm:text-2xl font-bold font-mono text-amber-400">
               {totalPointsDistributed.toLocaleString()}
             </span>
           </div>
 
           <div className="p-3 rounded-2xl bg-gray-950/50 border border-gray-800/60 col-span-2 sm:col-span-1">
-            <span className="text-[11px] text-gray-400 block font-medium">Tu Posición</span>
+            <span className="text-[11px] text-gray-400 block font-medium">
+              {t("leaderboard.yourRank", { defaultValue: "Tu Posición" })}
+            </span>
             <span className="text-xl sm:text-2xl font-bold font-mono text-indigo-400">
-              {userRankInfo ? `#${userRankInfo.rank} (${userRankInfo.points} pts)` : connectedAddress ? "Sin ranking" : "Conecta Wallet"}
+              {userRankInfo
+                ? `#${userRankInfo.rank} (${userRankInfo.points} ${t("leaderboard.pts", { defaultValue: "pts" })})`
+                : connectedAddress
+                ? t("leaderboard.unranked", { defaultValue: "Sin ranking" })
+                : t("leaderboard.connectWallet", { defaultValue: "Conecta Wallet" })}
             </span>
           </div>
         </div>
@@ -262,7 +289,7 @@ export default function LeaderboardView() {
               <div className="flex items-center justify-between">
                 <span className="text-2xl">🥈</span>
                 <span className="text-xs font-mono font-bold text-slate-300 px-2 py-0.5 rounded-full bg-slate-400/10 border border-slate-400/20">
-                  #2 Puesto
+                  {t("leaderboard.runnerUp", { defaultValue: "#2 Puesto" })}
                 </span>
               </div>
               <div className="my-4 space-y-1">
@@ -272,17 +299,24 @@ export default function LeaderboardView() {
                   </p>
                   {connectedAddress === top3[1].wallet_address.toLowerCase() && (
                     <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
-                      Tú
+                      {t("leaderboard.youBadge", { defaultValue: "Tú" })}
                     </span>
                   )}
                 </div>
                 <p className="text-2xl font-black font-mono text-slate-200">
-                  {Number(top3[1].points || 0).toLocaleString()} <span className="text-xs font-normal text-gray-400">pts</span>
+                  {Number(top3[1].points || 0).toLocaleString()}{" "}
+                  <span className="text-xs font-normal text-gray-400">
+                    {t("leaderboard.pts", { defaultValue: "pts" })}
+                  </span>
                 </p>
               </div>
               <div className="flex items-center justify-between text-[11px] text-gray-400 border-t border-gray-800/80 pt-3">
-                <span>{top3[1].mints_count || 0} minteos</span>
-                <span>{top3[1].purchases_count || 0} compras</span>
+                <span>
+                  {top3[1].mints_count || 0} {t("leaderboard.mintsUnit", { defaultValue: "minteos" })}
+                </span>
+                <span>
+                  {top3[1].purchases_count || 0} {t("leaderboard.purchasesUnit", { defaultValue: "compras" })}
+                </span>
               </div>
             </div>
           )}
@@ -297,7 +331,7 @@ export default function LeaderboardView() {
                   <span className="text-3xl">🥇</span>
                 </div>
                 <span className="text-xs font-mono font-black text-amber-300 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 shadow-sm">
-                  #1 Campeón
+                  {t("leaderboard.champion", { defaultValue: "#1 Campeón" })}
                 </span>
               </div>
               <div className="my-5 space-y-1">
@@ -307,17 +341,24 @@ export default function LeaderboardView() {
                   </p>
                   {connectedAddress === top3[0].wallet_address.toLowerCase() && (
                     <span className="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
-                      Tú
+                      {t("leaderboard.youBadge", { defaultValue: "Tú" })}
                     </span>
                   )}
                 </div>
                 <p className="text-3xl font-black font-mono text-amber-400">
-                  {Number(top3[0].points || 0).toLocaleString()} <span className="text-sm font-normal text-amber-200">pts</span>
+                  {Number(top3[0].points || 0).toLocaleString()}{" "}
+                  <span className="text-sm font-normal text-amber-200">
+                    {t("leaderboard.pts", { defaultValue: "pts" })}
+                  </span>
                 </p>
               </div>
               <div className="flex items-center justify-between text-xs text-amber-200/70 border-t border-amber-900/40 pt-3">
-                <span>{top3[0].mints_count || 0} minteos</span>
-                <span>{top3[0].purchases_count || 0} compras</span>
+                <span>
+                  {top3[0].mints_count || 0} {t("leaderboard.mintsUnit", { defaultValue: "minteos" })}
+                </span>
+                <span>
+                  {top3[0].purchases_count || 0} {t("leaderboard.purchasesUnit", { defaultValue: "compras" })}
+                </span>
               </div>
             </div>
           )}
@@ -329,7 +370,7 @@ export default function LeaderboardView() {
               <div className="flex items-center justify-between">
                 <span className="text-2xl">🥉</span>
                 <span className="text-xs font-mono font-bold text-amber-500 px-2 py-0.5 rounded-full bg-amber-700/10 border border-amber-700/20">
-                  #3 Puesto
+                  {t("leaderboard.thirdPlace", { defaultValue: "#3 Puesto" })}
                 </span>
               </div>
               <div className="my-4 space-y-1">
@@ -339,17 +380,24 @@ export default function LeaderboardView() {
                   </p>
                   {connectedAddress === top3[2].wallet_address.toLowerCase() && (
                     <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
-                      Tú
+                      {t("leaderboard.youBadge", { defaultValue: "Tú" })}
                     </span>
                   )}
                 </div>
                 <p className="text-2xl font-black font-mono text-amber-500">
-                  {Number(top3[2].points || 0).toLocaleString()} <span className="text-xs font-normal text-gray-400">pts</span>
+                  {Number(top3[2].points || 0).toLocaleString()}{" "}
+                  <span className="text-xs font-normal text-gray-400">
+                    {t("leaderboard.pts", { defaultValue: "pts" })}
+                  </span>
                 </p>
               </div>
               <div className="flex items-center justify-between text-[11px] text-gray-400 border-t border-gray-800/80 pt-3">
-                <span>{top3[2].mints_count || 0} minteos</span>
-                <span>{top3[2].purchases_count || 0} compras</span>
+                <span>
+                  {top3[2].mints_count || 0} {t("leaderboard.mintsUnit", { defaultValue: "minteos" })}
+                </span>
+                <span>
+                  {top3[2].purchases_count || 0} {t("leaderboard.purchasesUnit", { defaultValue: "compras" })}
+                </span>
               </div>
             </div>
           )}
@@ -361,24 +409,31 @@ export default function LeaderboardView() {
         <div className="p-4 sm:p-5 border-b border-gray-800 flex items-center justify-between">
           <h3 className="text-sm font-bold uppercase tracking-wider text-gray-300 flex items-center gap-2">
             <Award className="w-4 h-4 text-indigo-400" />
-            <span>Clasificación General (Top 100)</span>
+            <span>
+              {t("leaderboard.overallRanking", { defaultValue: "Clasificación General (Top 100)" })}
+            </span>
           </h3>
           <span className="text-xs text-gray-500">
-            {leaderboardData.length} participantes registrados
+            {t("leaderboard.participantsCount", {
+              count: leaderboardData.length,
+              defaultValue: `${leaderboardData.length} participantes registrados`,
+            })}
           </span>
         </div>
 
         {loading ? (
           <div className="py-16 text-center space-y-3">
             <RefreshCw className="w-6 h-6 animate-spin text-indigo-400 mx-auto" />
-            <p className="text-xs text-gray-400">Cargando puntuaciones de Supabase...</p>
+            <p className="text-xs text-gray-400">
+              {t("leaderboard.loading", { defaultValue: "Cargando puntuaciones de Supabase..." })}
+            </p>
           </div>
         ) : error ? (
           <div className="p-6 max-w-xl mx-auto my-6 rounded-2xl bg-rose-950/20 border border-rose-500/30 text-center space-y-3">
             <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
             <div className="space-y-1">
               <p className="text-base font-bold text-rose-300">
-                {error.message || "No se pudo cargar el leaderboard"}
+                {error.message || t("leaderboard.errorTitle", { defaultValue: "No se pudo cargar el leaderboard" })}
               </p>
               {error.code && (
                 <div className="inline-block px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/30 font-mono text-xs text-rose-300 font-semibold">
@@ -411,15 +466,20 @@ export default function LeaderboardView() {
               onClick={fetchLeaderboard}
               className="mt-2 px-4 py-2 rounded-xl bg-gray-800 hover:bg-gray-750 text-white text-xs font-semibold transition"
             >
-              Reintentar Consulta
+              {t("leaderboard.retryQuery", { defaultValue: "Reintentar Consulta" })}
             </button>
           </div>
         ) : leaderboardData.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <Trophy className="w-10 h-10 text-gray-600 mx-auto" />
-            <h4 className="text-sm font-bold text-gray-300">Aún no hay wallets registradas</h4>
+            <h4 className="text-sm font-bold text-gray-300">
+              {t("leaderboard.emptyTitle", { defaultValue: "Aún no hay wallets registradas" })}
+            </h4>
             <p className="text-xs text-gray-500 max-w-md mx-auto">
-              Sé el primero en mintear un modelo (+100 pts), comprar una licencia (+50 pts) o completar las misiones en tu perfil para figurar en el podio.
+              {t("leaderboard.emptySubtitle", {
+                defaultValue:
+                  "Sé el primero en mintear un modelo (+100 pts), comprar una licencia (+50 pts) o completar las misiones en tu perfil para figurar en el podio.",
+              })}
             </p>
           </div>
         ) : (
@@ -427,12 +487,24 @@ export default function LeaderboardView() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-gray-800 text-[11px] uppercase tracking-wider text-gray-400 bg-gray-950/40">
-                  <th className="py-3 px-4 font-semibold"># Posición</th>
-                  <th className="py-3 px-4 font-semibold">Wallet</th>
-                  <th className="py-3 px-4 font-semibold text-center">Minteos</th>
-                  <th className="py-3 px-4 font-semibold text-center">Compras</th>
-                  <th className="py-3 px-4 font-semibold text-center">Misiones</th>
-                  <th className="py-3 px-4 font-semibold text-right">Puntos Totales</th>
+                  <th className="py-3 px-4 font-semibold">
+                    {t("leaderboard.thRank", { defaultValue: "# Posición" })}
+                  </th>
+                  <th className="py-3 px-4 font-semibold">
+                    {t("leaderboard.thWallet", { defaultValue: "Wallet" })}
+                  </th>
+                  <th className="py-3 px-4 font-semibold text-center">
+                    {t("leaderboard.thMints", { defaultValue: "Minteos" })}
+                  </th>
+                  <th className="py-3 px-4 font-semibold text-center">
+                    {t("leaderboard.thPurchases", { defaultValue: "Compras" })}
+                  </th>
+                  <th className="py-3 px-4 font-semibold text-center">
+                    {t("leaderboard.thQuests", { defaultValue: "Misiones" })}
+                  </th>
+                  <th className="py-3 px-4 font-semibold text-right">
+                    {t("leaderboard.thPoints", { defaultValue: "Puntos Totales" })}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-800/60 text-xs">
@@ -483,7 +555,7 @@ export default function LeaderboardView() {
 
                           {isUser && (
                             <span className="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
-                              Tú
+                              {t("leaderboard.youBadge", { defaultValue: "Tú" })}
                             </span>
                           )}
 
@@ -491,7 +563,7 @@ export default function LeaderboardView() {
                             type="button"
                             onClick={() => handleCopy(row.wallet_address)}
                             className="p-1 rounded text-gray-500 hover:text-gray-300 transition"
-                            title="Copiar wallet"
+                            title={t("leaderboard.copyTooltip", { defaultValue: "Copiar wallet" })}
                           >
                             <Copy className="w-3.5 h-3.5" />
                           </button>
@@ -501,7 +573,7 @@ export default function LeaderboardView() {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="p-1 rounded text-gray-500 hover:text-indigo-400 transition"
-                            title="Ver en Blockscout"
+                            title={t("leaderboard.blockscoutTooltip", { defaultValue: "Ver en Blockscout" })}
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
@@ -530,7 +602,9 @@ export default function LeaderboardView() {
                         <span className="text-sm">
                           {Number(row.points || 0).toLocaleString()}
                         </span>{" "}
-                        <span className="text-[10px] text-gray-500">pts</span>
+                        <span className="text-[10px] text-gray-500">
+                          {t("leaderboard.pts", { defaultValue: "pts" })}
+                        </span>
                       </td>
                     </tr>
                   );
