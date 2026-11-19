@@ -353,7 +353,7 @@ const resources = {
         mintsUnit: "minteos",
         purchasesUnit: "compras",
         pts: "pts",
-        overallRanking: "Clasificación General (Top 100)",
+        overallRanking: "CLASIFICACIÓN GENERAL (TOP 100)",
         participantsCount_one: "{{count}} participante registrado",
         participantsCount_other: "{{count}} participantes registrados",
         thRank: "# POSICIÓN",

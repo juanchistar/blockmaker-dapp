@@ -23,7 +23,7 @@ import { supabase, isSupabaseConfigured, supabaseUrl } from "../services/supabas
 const ADMIN_WALLET = "0xd0f32e59f966e56e57b3d919b82a0b4a9a8Bb081".toLowerCase();
 
 export default function LeaderboardView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { address } = useAccount();
   const connectedAddress = address ? address.toLowerCase() : null;
 
@@ -410,7 +410,7 @@ export default function LeaderboardView() {
           <h3 className="text-sm font-bold uppercase tracking-wider text-gray-300 flex items-center gap-2">
             <Award className="w-4 h-4 text-indigo-400" />
             <span>
-              {t("leaderboard.overallRanking", { defaultValue: "Clasificación General (Top 100)" })}
+              {t("leaderboard.overallRanking", { defaultValue: "CLASIFICACIÓN GENERAL (TOP 100)" })}
             </span>
           </h3>
           <span className="text-xs text-gray-500">
