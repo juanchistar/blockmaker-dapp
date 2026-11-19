@@ -186,15 +186,18 @@ export default async function handler(req, res) {
           const newMints = currentMints + mintsDelta;
           const newPurchases = currentPurchases + purchasesDelta;
 
-          // Upsert en la tabla leaderboard
-          const { error: upsertErr } = await supabase.from("leaderboard").upsert({
-            wallet_address: from,
-            points: newPoints,
-            mints_count: newMints,
-            purchases_count: newPurchases,
-            completed_quests: currentQuests,
-            updated_at: new Date().toISOString(),
-          });
+          // Upsert en la tabla leaderboard con onConflict: 'wallet_address'
+          const { error: upsertErr } = await supabase.from("leaderboard").upsert(
+            {
+              wallet_address: from,
+              points: newPoints,
+              mints_count: newMints,
+              purchases_count: newPurchases,
+              completed_quests: currentQuests,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "wallet_address" }
+          );
 
           if (upsertErr) {
             console.error(`[Alchemy Webhook] Error al hacer upsert en leaderboard para ${from}:`, upsertErr.message);

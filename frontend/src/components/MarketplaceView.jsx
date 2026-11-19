@@ -47,6 +47,7 @@ import {
 import { getPresetStlUrl } from "../utils/stlGenerator";
 import { isTokenHidden } from "../utils/moderation";
 import { soneiumMinato } from "../config/wagmi";
+import { syncLeaderboardActivity } from "../services/leaderboardSync";
 
 const MARKETPLACE_CATEGORIES = [
   "Para usted",
@@ -477,6 +478,16 @@ export default function MarketplaceView({
       // 7. Marcar como adquirido y actualizar datos on-chain
       markTokenAsOwned(design.tokenId);
       toast.success(t("mint.txSuccess"), { id: toastId });
+
+      // Sincronizar compra (+50 puntos y +1 purchases_count) en la tabla leaderboard de Supabase
+      if (address) {
+        syncLeaderboardActivity({
+          walletAddress: address,
+          type: "purchase",
+          points: 50,
+          txHash: hash || null,
+        });
+      }
       setPurchaseNotice({
         type: "success",
         design,

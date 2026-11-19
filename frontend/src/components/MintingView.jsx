@@ -42,6 +42,7 @@ import {
   isValidContractAddress,
 } from "../config/contract";
 import { soneiumMinato } from "../config/wagmi";
+import { syncLeaderboardActivity } from "../services/leaderboardSync";
 
 export default function MintingView({
   contractAddress = CONTRACT_ADDRESS,
@@ -334,6 +335,16 @@ export default function MintingView({
         setIsConfirmed(true);
         setStatusMessage(t("mint.success"));
         toast.success(t("mint.txSuccess"), { id: toastId });
+
+        // Sincronizar minteo (+100 puntos y +1 mints_count) en la tabla leaderboard de Supabase
+        if (address) {
+          syncLeaderboardActivity({
+            walletAddress: address,
+            type: "mint",
+            points: 100,
+            txHash: hash || null,
+          });
+        }
       } else {
         setStatusMessage(t("mint.ipfsPinnedOnly"));
         toast.success(t("mint.txSuccess"), { id: toastId });

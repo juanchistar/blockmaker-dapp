@@ -12,6 +12,7 @@ import {
   getCreatorMaxDownloads,
   checkCreatorOnChainSales,
 } from "../services/questsTracker";
+import { syncLeaderboardActivity } from "../services/leaderboardSync";
 
 export const INITIAL_MISSIONS = [
   // 1. Actividad Diaria
@@ -295,25 +296,13 @@ export function useMissions({
 
   // Helper interno para sincronizar una quest completada con Supabase
   const syncQuestWithSupabase = useCallback((wallet, questId, points) => {
-    if (!wallet || !questId) return;
-    fetch("/api/sync-quest", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        walletAddress: wallet,
-        questId,
-        points: Number(points) || 0,
-      }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data?.success && !data?.alreadyCompleted) {
-          console.log(`[Supabase Sync] Quest ${questId} sincronizada para ${wallet} (+${points} pts)`);
-        }
-      })
-      .catch((err) => {
-        console.warn("[Supabase Sync] Error al sincronizar quest:", err.message);
-      });
+    if (!wallet || questId === undefined || questId === null) return;
+    syncLeaderboardActivity({
+      walletAddress: wallet,
+      type: "quest",
+      questId,
+      points: Number(points) || 0,
+    });
   }, []);
 
 
