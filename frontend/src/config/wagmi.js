@@ -1,6 +1,5 @@
 import { getDefaultConfig } from "@rainbow-me/rainbowkit";
 import { defineChain } from "viem";
-import { hardhat } from "viem/chains";
 
 /**
  * Definición oficial de la red Soneium Minato Testnet (Chain ID: 1946)
@@ -36,6 +35,6 @@ export const wagmiConfig = getDefaultConfig({
   projectId:
     import.meta.env.VITE_WALLETCONNECT_PROJECT_ID ||
     "3a8170812b534d0ff9d794f19a901d64",
-  chains: [soneiumMinato, hardhat],
+  chains: [soneiumMinato],
   ssr: false,
 });
