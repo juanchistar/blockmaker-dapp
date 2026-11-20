@@ -53,8 +53,8 @@ const resources = {
       },
       upload: {
         title: "1. Archivo del Modelo 3D (.STL, .3MF, .SCAD) *",
-        dropzone: "Haz clic o arrastra aquí tu archivo 3D (.STL o .3MF)",
-        dropzoneHint: "Soporta archivos .STL y .3MF con vista previa 3D interactiva",
+        dropzone: "Haz clic o arrastra aquí tu archivo 3D (.STL, .3MF o .SCAD)",
+        dropzoneHint: "Soporta archivos .STL, .3MF y .SCAD hasta 150 MB con vista previa 3D",
         previewing: "Previsualizando en 3D →",
         format: "Formato",
         loadSample: "Cargar STL de Prueba",
@@ -475,8 +475,8 @@ const resources = {
       },
       upload: {
         title: "1. 3D Model File (.STL, .3MF, .SCAD) *",
-        dropzone: "Click or drag & drop your 3D file here (.STL or .3MF)",
-        dropzoneHint: "Supports .STL and .3MF files with interactive 3D preview",
+        dropzone: "Click or drag & drop your 3D file here (.STL, .3MF or .SCAD)",
+        dropzoneHint: "Supports .STL, .3MF and .SCAD files up to 150 MB with interactive 3D preview",
         previewing: "Previewing in 3D →",
         format: "Format",
         loadSample: "Load Sample STL",

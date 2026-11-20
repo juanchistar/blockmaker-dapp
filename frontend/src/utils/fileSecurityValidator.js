@@ -5,14 +5,14 @@ import { unzipSync } from "three/examples/jsm/libs/fflate.module.js";
  * para BlockMaker (Soneium Minato)
  *
  * Características:
- * 1. Límite estricto de 50 MB por archivo 3D.
+ * 1. Límite de 150 MB por archivo 3D.
  * 2. Validación de Magic Bytes (firmas de archivo binario).
  * 3. Inspección estructural de .3MF (contenedor ZIP válido + especificación 3MF).
  * 4. Inspección estructural de .STL (Binario con fórmula 84 + (N*50) o ASCII con 'solid/facet/vertex').
  * 5. Sanitización de textos para prevención de XSS.
  */
 
-export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 Megabytes
+export const MAX_FILE_SIZE_BYTES = 150 * 1024 * 1024; // 150 Megabytes
 export const MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024; // 10 Megabytes por foto
 
 const ALLOWED_3D_EXTENSIONS = ["stl", "3mf", "scad"];
@@ -74,23 +74,25 @@ export async function validate3MFStructure(file) {
     );
   }
 
-  // 2. Verificar estructura interna si es posible descomprimir
-  try {
-    const buffer = await file.arrayBuffer();
-    const uint8 = new Uint8Array(buffer);
-    const entries = unzipSync(uint8);
+  // 2. Para archivos ligeros (<= 20 MB), verificar estructura interna sin saturar memoria
+  if (file.size <= 20 * 1024 * 1024) {
+    try {
+      const buffer = await file.arrayBuffer();
+      const uint8 = new Uint8Array(buffer);
+      const entries = unzipSync(uint8);
 
-    const entryNames = Object.keys(entries).map((k) => k.toLowerCase());
-    const hasModelFile = entryNames.some(
-      (k) => k.endsWith(".model") || k.includes("3dmodel")
-    );
-    const hasContentTypes = entryNames.some((k) => k.includes("[content_types]") || k.endsWith(".xml"));
+      const entryNames = Object.keys(entries).map((k) => k.toLowerCase());
+      const hasModelFile = entryNames.some(
+        (k) => k.endsWith(".model") || k.includes("3dmodel")
+      );
+      const hasContentTypes = entryNames.some((k) => k.includes("[content_types]") || k.endsWith(".xml"));
 
-    if (!hasModelFile && !hasContentTypes) {
-      console.warn("[3MF Validator] Paquete 3MF no estándar, pero contiene contenedor ZIP válido.");
+      if (!hasModelFile && !hasContentTypes) {
+        console.warn("[3MF Validator] Paquete 3MF no estándar, pero contiene contenedor ZIP válido.");
+      }
+    } catch (err) {
+      console.warn("[3MF Validator] Aviso en inspección profunda de 3MF (se admite por firma ZIP válida):", err);
     }
-  } catch (err) {
-    console.warn("[3MF Validator] Aviso en inspección profunda de 3MF (se admite por firma ZIP válida):", err);
   }
 }
 

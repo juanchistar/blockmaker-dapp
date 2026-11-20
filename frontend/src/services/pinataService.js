@@ -233,8 +233,9 @@ export function validate3DFile(file) {
     throw new Error("No se seleccionó ningún archivo 3D.");
   }
   if (file.size > MAX_FILE_SIZE_BYTES) {
+    const maxMb = (MAX_FILE_SIZE_BYTES / (1024 * 1024)).toFixed(0);
     throw new Error(
-      `El archivo supera el límite máximo de 50 MB (peso: ${(file.size / (1024 * 1024)).toFixed(2)} MB).`
+      `El archivo supera el límite máximo de ${maxMb} MB (peso: ${(file.size / (1024 * 1024)).toFixed(2)} MB).`
     );
   }
   const parts = file.name.split(".");
@@ -365,13 +366,31 @@ export async function uploadModelFileToIPFS(file, title = "") {
   });
   formData.append("pinataOptions", pinataOptions);
 
-  const response = await fetch(PINATA_FILE_ENDPOINT, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${jwt}`,
-    },
-    body: formData,
-  });
+  const controller = new AbortController();
+  // 10 minutos de timeout para subidas de archivos 3D pesados de hasta 150 MB
+  const timeoutId = setTimeout(() => controller.abort(), 10 * 60 * 1000);
+
+  let response;
+  try {
+    response = await fetch(PINATA_FILE_ENDPOINT, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${jwt}`,
+      },
+      body: formData,
+      signal: controller.signal,
+    });
+  } catch (fetchErr) {
+    clearTimeout(timeoutId);
+    if (fetchErr.name === "AbortError") {
+      throw new Error(
+        "Tiempo de espera agotado al subir el archivo 3D a Pinata IPFS (límite de 10 minutos excedido)."
+      );
+    }
+    throw fetchErr;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (!response.ok) {
     const errorText = await response.text();

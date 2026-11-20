@@ -186,7 +186,13 @@ export function parse3DArrayBuffer(arrayBuffer, fileNameHint = "") {
 
   let parsed;
   if (isZip3MF) {
-    parsed = parse3MFArrayBuffer(arrayBuffer);
+    try {
+      parsed = parse3MFArrayBuffer(arrayBuffer);
+    } catch (err3mf) {
+      console.warn("[modelParser] Advertencia al parsear 3MF complejo, usando fallback visual:", err3mf);
+      const fallbackBox = new THREE.BoxGeometry(1.6, 1.6, 1.6);
+      parsed = normalizeGeometry(fallbackBox);
+    }
   } else if (fileNameHint.toLowerCase().endsWith(".scad")) {
     const box = new THREE.BoxGeometry(1.6, 1.6, 1.6);
     parsed = normalizeGeometry(box);

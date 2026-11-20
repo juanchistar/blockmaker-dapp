@@ -178,7 +178,7 @@ export default function MintingView({
     if (!selectedFile) return;
 
     try {
-      // Validación estricta de peso (<= 50 MB), Magic Bytes y estructura STL/3MF
+      // Validación estricta de peso (<= 150 MB), Magic Bytes y estructura STL/3MF
       const ext = await validate3DFileSecurity(selectedFile);
       setFile(selectedFile);
       setFileFormat(ext);
