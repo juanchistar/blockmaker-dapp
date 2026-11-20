@@ -14,6 +14,7 @@ export default function Missions({
   creatorModels = [],
   allModels = [],
   contractAddress = CONTRACT_ADDRESS,
+  walletAddress = "",
 }) {
   const { t } = useTranslation();
   const {
@@ -27,6 +28,7 @@ export default function Missions({
     creatorModels,
     allModels,
     contractAddress,
+    walletAddress,
   });
 
   return (
@@ -238,8 +240,8 @@ export default function Missions({
                       type="button"
                       onClick={() => handleClaim(mission.id)}
                       className={`w-full py-2 px-3 rounded-xl active:scale-[0.98] text-white text-xs font-semibold shadow-md transition flex items-center justify-center gap-1.5 ${
-                        mission.id === 8 &&
-                        (mission.status === "Reclamar" || mission.status === "Claim")
+                        (mission.id === 8 || mission.id === 11) &&
+                        (mission.status === "Reclamar" || mission.status === "Claim" || !mission.isCompleted)
                           ? "bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 shadow-amber-500/25"
                           : mission.progress &&
                             mission.progress.current >= mission.progress.target
@@ -249,11 +251,15 @@ export default function Missions({
                     >
                       <Zap className="w-3.5 h-3.5" />
                       <span>
-                        {mission.id === 8
-                          ? mission.status === "Reclamar" || mission.status === "Claim"
-                            ? t("profile.missions.status.claim", {
-                                defaultValue: "Reclamar",
-                              })
+                        {mission.id === 8 || mission.id === 11
+                          ? mission.status === "Reclamar" || mission.status === "Claim" || !mission.isCompleted
+                            ? mission.id === 11
+                              ? t("profile.missions.status.signAndClaim", {
+                                  defaultValue: "Firmar y Reclamar",
+                                })
+                              : t("profile.missions.status.claim", {
+                                  defaultValue: "Reclamar",
+                                })
                             : t("profile.missions.status.completed", {
                                 defaultValue: "Completada",
                               })

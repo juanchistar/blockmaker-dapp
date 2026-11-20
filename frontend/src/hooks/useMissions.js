@@ -14,6 +14,7 @@ import {
   checkCreatorOnChainSales,
 } from "../services/questsTracker";
 import { syncLeaderboardActivity, debouncedSyncQuests } from "../services/leaderboardSync";
+import { supabase, isSupabaseConfigured } from "../services/supabaseClient";
 
 export const INITIAL_MISSIONS = [
   // 1. Actividad Diaria
@@ -35,7 +36,7 @@ export const INITIAL_MISSIONS = [
     title: "Daily Web3 Login (Sign a free message)",
     points: 15,
     isCompleted: false,
-    status: "Pendiente",
+    status: "Reclamar",
   },
 
   // 2. Onboarding
@@ -175,6 +176,14 @@ export function getCheckinStorageKey(walletAddress) {
   return `blockmaker_last_checkin_${(walletAddress || "guest").toLowerCase()}`;
 }
 
+export function getWeb3LoginStorageKey(walletAddress) {
+  return `blockmaker_last_web3_login_${(walletAddress || "guest").toLowerCase()}`;
+}
+
+export function getDailyDateString() {
+  return new Date().toISOString().slice(0, 10); // Formato YYYY-MM-DD en UTC
+}
+
 /**
  * Retorna las clases de Tailwind correspondientes a cada categoría de misión
  */
@@ -219,9 +228,11 @@ export function getCategoryBadge(category) {
 function loadMissionsForWallet(walletAddress) {
   if (typeof window === "undefined") return INITIAL_MISSIONS;
 
-  const today = new Date().toDateString();
+  const todayIso = getDailyDateString();
+  const legacyToday = new Date().toDateString();
   const questsKey = getQuestsStorageKey(walletAddress);
   const checkinKey = getCheckinStorageKey(walletAddress);
+  const web3LoginKey = getWeb3LoginStorageKey(walletAddress);
 
   let loadedQuests = INITIAL_MISSIONS;
 
@@ -252,11 +263,19 @@ function loadMissionsForWallet(walletAddress) {
       });
     }
 
-    // Reset diario de Check-in para esta wallet
+    // Reset diario de Check-in (id: 8) para esta wallet
     const lastCheckin = localStorage.getItem(checkinKey);
-    if (lastCheckin !== today) {
+    if (lastCheckin !== todayIso && lastCheckin !== legacyToday) {
       loadedQuests = loadedQuests.map((m) =>
         m.id === 8 ? { ...m, isCompleted: false, status: "Reclamar" } : m
+      );
+    }
+
+    // Reset diario de Web3 Login (id: 11) para esta wallet
+    const lastWeb3Login = localStorage.getItem(web3LoginKey);
+    if (lastWeb3Login !== todayIso && lastWeb3Login !== legacyToday) {
+      loadedQuests = loadedQuests.map((m) =>
+        m.id === 11 ? { ...m, isCompleted: false, status: "Reclamar" } : m
       );
     }
 
@@ -275,6 +294,7 @@ export function useMissions({
   creatorModels = [],
   allModels = [],
   contractAddress = CONTRACT_ADDRESS,
+  walletAddress = "",
 } = {}) {
   const { address: connectedAccount, isConnected } = useAccount();
   const { signMessageAsync } = useSignMessage();
@@ -282,18 +302,94 @@ export function useMissions({
   const [isValidatingOnChain, setIsValidatingOnChain] = useState(false);
   const [verifyingMissionId, setVerifyingMissionId] = useState(null);
 
+  const targetWallet = (walletAddress || connectedAccount || "").toLowerCase();
+
+  // Estado del perfil oficial sincronizado desde Supabase public.leaderboard
+  const [serverData, setServerData] = useState(null);
+  const [isLoadingServerData, setIsLoadingServerData] = useState(false);
+
   // Métricas reactivas de progreso
   const [inspectedCount, setInspectedCount] = useState(() =>
-    getInspectedModels(connectedAccount).length
+    getInspectedModels(targetWallet || connectedAccount).length
   );
   const [maxDownloadsCount, setMaxDownloadsCount] = useState(() =>
-    getCreatorMaxDownloads(connectedAccount, creatorModels)
+    getCreatorMaxDownloads(targetWallet || connectedAccount, creatorModels)
   );
 
   // 1. Estado persistente de misiones indexado por wallet
   const [missions, setMissions] = useState(() =>
-    loadMissionsForWallet(connectedAccount)
+    loadMissionsForWallet(targetWallet || connectedAccount)
   );
+
+  // 1.b Hidratar datos de Supabase public.leaderboard para unificar puntaje y misiones completadas
+  useEffect(() => {
+    if (!targetWallet || !isSupabaseConfigured() || !supabase) return;
+
+    let isMounted = true;
+    setIsLoadingServerData(true);
+
+    const fetchLeaderboardProfile = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("leaderboard")
+          .select("wallet_address, points, mints_count, purchases_count, completed_quests")
+          .eq("wallet_address", targetWallet)
+          .maybeSingle();
+
+        if (error) {
+          console.warn("[useMissions] Error al consultar leaderboard en Supabase:", error);
+          return;
+        }
+
+        if (data && isMounted) {
+          setServerData({
+            points: Number(data.points) || 0,
+            mintsCount: Number(data.mints_count) || 0,
+            purchasesCount: Number(data.purchases_count) || 0,
+            completedQuests: Array.isArray(data.completed_quests)
+              ? data.completed_quests.map(String)
+              : [],
+          });
+
+          // Si Supabase contiene misiones completadas no marcadas localmente, sincronizarlas
+          if (Array.isArray(data.completed_quests) && data.completed_quests.length > 0) {
+            const serverCompletedSet = new Set(data.completed_quests.map(String));
+            setMissions((prev) => {
+              let hasChanges = false;
+              const merged = prev.map((m) => {
+                if (serverCompletedSet.has(String(m.id)) && !m.isCompleted) {
+                  hasChanges = true;
+                  return { ...m, isCompleted: true, status: "Completada" };
+                }
+                return m;
+              });
+
+              if (hasChanges) {
+                try {
+                  const key = getQuestsStorageKey(targetWallet);
+                  localStorage.setItem(key, JSON.stringify(merged));
+                } catch (e) {
+                  console.error("Error al persistir misiones sincronizadas:", e);
+                }
+                return merged;
+              }
+              return prev;
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("[useMissions] Excepción al sincronizar perfil con Supabase:", err);
+      } finally {
+        if (isMounted) setIsLoadingServerData(false);
+      }
+    };
+
+    fetchLeaderboardProfile();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [targetWallet]);
 
   // Helper interno para sincronizar misiones agrupadas con Supabase
   const syncQuestsBatchWithSupabase = useCallback(
@@ -303,43 +399,49 @@ export function useMissions({
       if (completed.length === 0) return;
 
       const completedQuestIds = completed.map((m) => String(m.id));
-      const totalPoints = completed.reduce(
+      const questPoints = completed.reduce(
         (acc, m) => acc + (Number(m.points) || 0),
         0
       );
+      const mintsCount = Math.max(creatorModels?.length || 0, serverData?.mintsCount || 0);
+      const purchasesCount = serverData?.purchasesCount || 0;
+      const totalPoints = questPoints + (mintsCount * 100) + (purchasesCount * 50);
 
       debouncedSyncQuests({
         walletAddress: wallet,
         type: "batch_sync",
         totalPoints,
         completedQuestIds,
-        mintsCount: creatorModels?.length || 0,
+        mintsCount,
+        purchasesCount,
       });
     },
-    [creatorModels]
+    [creatorModels, serverData]
   );
 
-  // 2. Al cambiar la wallet conectada, recargar el progreso específico de esa wallet
+  // 2. Al cambiar la wallet conectada o el objetivo, recargar el progreso específico de esa wallet
   useEffect(() => {
-    const updatedMissions = loadMissionsForWallet(connectedAccount);
+    const activeWallet = targetWallet || connectedAccount;
+    const updatedMissions = loadMissionsForWallet(activeWallet);
     setMissions(updatedMissions);
-    setInspectedCount(getInspectedModels(connectedAccount).length);
-    setMaxDownloadsCount(getCreatorMaxDownloads(connectedAccount, creatorModels));
+    setInspectedCount(getInspectedModels(activeWallet).length);
+    setMaxDownloadsCount(getCreatorMaxDownloads(activeWallet, creatorModels));
 
     // Sincronizar de forma agrupada y debounced todas las misiones completadas en un solo upsert
-    if (connectedAccount && Array.isArray(updatedMissions)) {
-      syncQuestsBatchWithSupabase(connectedAccount, updatedMissions);
+    if (activeWallet && Array.isArray(updatedMissions)) {
+      syncQuestsBatchWithSupabase(activeWallet, updatedMissions);
     }
-  }, [connectedAccount, syncQuestsBatchWithSupabase]);
+  }, [targetWallet, connectedAccount, syncQuestsBatchWithSupabase, creatorModels]);
 
   // 3. Escuchar eventos de interacción 3D y descargas en tiempo real
   useEffect(() => {
+    const activeWallet = targetWallet || connectedAccount;
     const handleInspectedEvent = () => {
-      setInspectedCount(getInspectedModels(connectedAccount).length);
+      setInspectedCount(getInspectedModels(activeWallet).length);
     };
 
     const handleDownloadEvent = () => {
-      setMaxDownloadsCount(getCreatorMaxDownloads(connectedAccount, creatorModels));
+      setMaxDownloadsCount(getCreatorMaxDownloads(activeWallet, creatorModels));
     };
 
     window.addEventListener("blockmaker_model_inspected", handleInspectedEvent);
@@ -349,22 +451,23 @@ export function useMissions({
       window.removeEventListener("blockmaker_model_inspected", handleInspectedEvent);
       window.removeEventListener("blockmaker_download_recorded", handleDownloadEvent);
     };
-  }, [connectedAccount, creatorModels]);
+  }, [targetWallet, connectedAccount, creatorModels]);
 
   // 4. Guardar automáticamente en localStorage cuando cambia el estado de missions
   useEffect(() => {
     try {
-      const key = getQuestsStorageKey(connectedAccount);
+      const activeWallet = targetWallet || connectedAccount;
+      const key = getQuestsStorageKey(activeWallet);
       localStorage.setItem(key, JSON.stringify(missions));
     } catch (e) {
       console.error("Error al guardar quests en localStorage:", e);
     }
-  }, [missions, connectedAccount]);
-
+  }, [missions, targetWallet, connectedAccount]);
 
   // Helper interno para marcar una misión como completada
   const completeMission = useCallback(
-    (id, customToast = null) => {
+    (id, customToast = null, options = {}) => {
+      const activeWallet = targetWallet || connectedAccount;
       setMissions((prev) => {
         const target = prev.find((m) => m.id === id);
         if (!target || target.isCompleted) return prev;
@@ -374,15 +477,34 @@ export function useMissions({
         );
 
         try {
-          const key = getQuestsStorageKey(connectedAccount);
+          const key = getQuestsStorageKey(activeWallet);
           localStorage.setItem(key, JSON.stringify(updated));
         } catch (err) {
           console.error("Error al persistir misión completada:", err);
         }
 
-        // Sincronizar estado completo de quests en Supabase de forma agrupada
-        if (connectedAccount) {
-          syncQuestsBatchWithSupabase(connectedAccount, updated);
+        // Si es diaria, sincronizar con type: "daily_quest" para acumular puntos diariamente
+        if (activeWallet && options?.isDaily) {
+          syncLeaderboardActivity({
+            walletAddress: activeWallet,
+            type: "daily_quest",
+            questId: id,
+            points: target.points,
+            isDaily: true,
+            completedQuestIds: updated.filter((m) => m.isCompleted).map((m) => String(m.id)),
+            mintsCount: Math.max(creatorModels?.length || 0, serverData?.mintsCount || 0),
+            purchasesCount: serverData?.purchasesCount || 0,
+          }).then((res) => {
+            if (res?.updatedPoints) {
+              setServerData((prev) => ({
+                ...(prev || {}),
+                points: res.updatedPoints,
+              }));
+            }
+          });
+        } else if (activeWallet) {
+          // Sincronizar estado completo de quests en Supabase de forma agrupada
+          syncQuestsBatchWithSupabase(activeWallet, updated);
         }
 
         if (customToast) {
@@ -397,7 +519,7 @@ export function useMissions({
         return updated;
       });
     },
-    [connectedAccount, syncQuestsBatchWithSupabase]
+    [targetWallet, connectedAccount, syncQuestsBatchWithSupabase, creatorModels, serverData]
   );
 
   // 5. Auto-verificación de Minteo: Si creatorModels.length > 0, completa la misión id: 3
@@ -443,12 +565,24 @@ export function useMissions({
     });
   }, [missions, inspectedCount, maxDownloadsCount]);
 
-  // 7. Cálculo Dinámico de Puntos Totales y Progreso
-  const totalPoints = useMemo(() => {
+  // 7. Cálculo Dinámico y Unificado de Puntos Totales y Progreso
+  const localQuestPoints = useMemo(() => {
     return missions
       .filter((m) => m.isCompleted)
       .reduce((acc, curr) => acc + (Number(curr.points) || 0), 0);
   }, [missions]);
+
+  // Fuente de verdad canónica unificada con Supabase public.leaderboard
+  const totalPoints = useMemo(() => {
+    const mintsPts = Math.max(creatorModels?.length || 0, serverData?.mintsCount || 0) * 100;
+    const purchasesPts = (serverData?.purchasesCount || 0) * 50;
+    const computedTotal = localQuestPoints + mintsPts + purchasesPts;
+
+    if (serverData?.points !== undefined && serverData?.points !== null) {
+      return Math.max(Number(serverData.points), computedTotal);
+    }
+    return computedTotal;
+  }, [localQuestPoints, serverData, creatorModels]);
 
   const completedMissionsCount = useMemo(() => {
     return missions.filter((m) => m.isCompleted).length;
@@ -545,11 +679,11 @@ export function useMissions({
           // 'Check-in Diario'
           try {
             const checkinKey = getCheckinStorageKey(connectedAccount);
-            localStorage.setItem(checkinKey, new Date().toDateString());
+            localStorage.setItem(checkinKey, getDailyDateString());
           } catch (e) {
             console.error("Error al guardar check-in diario:", e);
           }
-          completeMission(8, "¡Check-in diario reclamado! +25 pts");
+          completeMission(8, "¡Check-in diario reclamado! +25 pts", { isDaily: true });
           break;
         }
 
@@ -654,7 +788,8 @@ export function useMissions({
             break;
           }
 
-          const dynamicMessage = `BlockMaker Daily Login - ${new Date().toLocaleDateString()}`;
+          const todayIso = getDailyDateString();
+          const dynamicMessage = `BlockMaker Daily Login - ${todayIso}`;
 
           try {
             toast("Firma el mensaje en tu billetera para verificar...", {
@@ -675,7 +810,14 @@ export function useMissions({
               });
             }
 
-            completeMission(11, "¡Firma verificada exitosamente! +15 pts");
+            try {
+              const web3LoginKey = getWeb3LoginStorageKey(connectedAccount);
+              localStorage.setItem(web3LoginKey, todayIso);
+            } catch (e) {
+              console.error("Error al guardar fecha de Web3 login:", e);
+            }
+
+            completeMission(11, "¡Firma verificada exitosamente! +15 pts", { isDaily: true });
           } catch (error) {
             console.warn("Firma de Daily Web3 Login cancelada:", error);
             toast.error("Firma cancelada o rechazada. Misión no completada.");

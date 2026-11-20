@@ -455,6 +455,7 @@ export default function CreatorProfile({
       <Missions
         creatorModels={creatorModels}
         allModels={models}
+        walletAddress={address}
       />
 
       {/* Encabezado de la Colección del Creador */}

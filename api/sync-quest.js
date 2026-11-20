@@ -151,6 +151,13 @@ export default async function handler(req, res) {
     } else if (type === "purchase") {
       finalPoints = currentPoints + Math.round(Number(body.points) || 50);
       finalPurchases = currentPurchases + 1;
+    } else if (type === "daily_quest" || body.isDaily) {
+      // Misiones diarias (Check-in diario id: 8 y Web3 Login diario id: 11):
+      // Acumulan puntos diariamente (+25 pts / +15 pts) sobre el total de la wallet
+      finalPoints = currentPoints + Math.max(0, Math.round(Number(body.points) || 0));
+      if (body.questId !== undefined && body.questId !== null) {
+        completedQuestsSet.add(String(body.questId));
+      }
     } else if (body.questId !== undefined && body.questId !== null) {
       const qId = String(body.questId);
       if (!completedQuestsSet.has(qId)) {
