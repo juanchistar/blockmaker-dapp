@@ -602,19 +602,19 @@ export default function Layout({
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-gray-200">
               <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Economía BlockMaker</span>
+              <span>{t("nav.economyTitle")}</span>
             </div>
             <div className="text-[11px] text-gray-400 space-y-1">
               <div className="flex justify-between">
-                <span>Creador 3D:</span>
+                <span>{t("nav.creatorShare")}</span>
                 <span className="text-emerald-400 font-semibold">97.5%</span>
               </div>
               <div className="flex justify-between">
-                <span>Marketplace Fee:</span>
+                <span>{t("nav.marketplaceFee")}</span>
                 <span className="text-indigo-400 font-semibold">2.5%</span>
               </div>
               <div className="flex justify-between">
-                <span>Estándares:</span>
+                <span>{t("nav.standards")}</span>
                 <span className="text-gray-300 font-mono">ERC-1155 / 2981</span>
               </div>
             </div>
@@ -633,7 +633,7 @@ export default function Layout({
                 href={`https://soneium-minato.blockscout.com/address/${contractAddress}`}
                 target="_blank"
                 rel="noreferrer"
-                title="Contrato Activo (Soneium Minato)"
+                title={t("nav.activeContractTooltip")}
                 className="p-2 rounded-xl bg-gray-900 text-emerald-400 hover:text-emerald-300 transition"
               >
                 <ShieldCheck className="w-5 h-5" />
@@ -660,7 +660,7 @@ export default function Layout({
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Contrato Activo</span>
+                    <span>{t("nav.activeContract")}</span>
                   </span>
                   <a
                     href={`https://soneium-minato.blockscout.com/address/${contractAddress}`}
@@ -685,7 +685,7 @@ export default function Layout({
               >
                 <Rocket className="w-3.5 h-3.5" />
                 <span>
-                  {isDeploying ? "Desplegando..." : "Desplegar Contrato"}
+                  {isDeploying ? t("nav.deployingContract") : t("nav.deployContract")}
                 </span>
               </button>
             )}
