@@ -4,7 +4,7 @@ import { Canvas } from "@react-three/fiber";
 import { OrbitControls, Center, Html } from "@react-three/drei";
 import { RotateCcw, Box, Eye, Sparkles, Layers } from "lucide-react";
 import * as THREE from "three";
-import { resolveIpfsUrl } from "../services/pinataService";
+import { resolveIpfsUrl, getFallbackIpfsGatewayUrls } from "../services/pinataService";
 import { getPresetStlUrl } from "../utils/stlGenerator";
 import { parse3DArrayBuffer } from "../utils/modelParser";
 
@@ -85,12 +85,33 @@ function getGeometryResource({ modelFile, modelUrl, presetFallback }) {
             : resolveIpfsUrl(modelUrl)
           : getPresetStlUrl(presetFallback);
 
-      const response = await fetch(targetUrl);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+      const candidateUrls = [
+        targetUrl,
+        ...(modelUrl ? getFallbackIpfsGatewayUrls(modelUrl) : []),
+      ].filter((u, idx, arr) => u && arr.indexOf(u) === idx);
+
+      let buffer = null;
+      let finalUrl = targetUrl;
+      let lastErr = null;
+
+      for (const candidate of candidateUrls) {
+        try {
+          const response = await fetch(candidate);
+          if (response.ok) {
+            buffer = await response.arrayBuffer();
+            finalUrl = candidate;
+            break;
+          }
+        } catch (e) {
+          lastErr = e;
+        }
       }
-      const buffer = await response.arrayBuffer();
-      const parsed = parse3DArrayBuffer(buffer, targetUrl);
+
+      if (!buffer) {
+        throw lastErr || new Error(`No se pudo descargar el archivo 3D`);
+      }
+
+      const parsed = parse3DArrayBuffer(buffer, finalUrl);
       parsedGeometryMemoryCache.set(cacheKey, parsed);
       return parsed;
     } catch (err) {

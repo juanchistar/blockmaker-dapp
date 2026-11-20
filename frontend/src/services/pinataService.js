@@ -30,6 +30,31 @@ export function getNormalizedGatewayBase(customGateway = RAW_GATEWAY) {
 }
 
 /**
+ * Mapa de CIDs de directorios IPFS conocidos anclados en Pinata que contienen subrutas internas
+ * (ej. colecciones o modelos con caracteres especiales en el título que fueron anclados como carpetas).
+ */
+export const KNOWN_IPFS_DIRECTORY_SUBPATHS = {
+  // Grogu Navideño / Sin AMS (Token 4) - directorio Pinata con subruta interna
+  "bafybeihuuoalbsudkbwbueudkonmilcd7zpybkrclf3mj6npcsh3x7ywbu": " Sin AMS_ce0168cc943f585a.webp",
+  "bafybeid5wlwmk7hfu6iz66cvkqcnxprwvjmigbh3bkmfq5qcexjjezr234": " Sin AMS_f5488367db7c4db2.webp",
+  "bafybeid7pgqr67zdh2shey226sodn5ies3cncs7u4hd2xacoezsawt4tni": " Sin AMS_1fbb51d4001d7f5d.webp",
+  "bafybeigelsj76rjqtnoq2pktob57eut677y2et72muc3mxpfsxr4jsfbxe": " Sin AMS_SANTA_Grogu.3mf",
+};
+
+/**
+ * Sanitiza una cadena para su uso seguro como nombre de archivo o metadata en Pinata IPFS,
+ * eliminando barras (/ y \), caracteres reservados y colapsando espacios en blanco
+ * para prevenir que Pinata interprete el nombre como jerarquía de carpetas (directory pinning).
+ */
+export function sanitizePinataName(rawName) {
+  if (!rawName || typeof rawName !== "string") return "";
+  return rawName
+    .replace(/[/\\?%*:|"<>]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
  * Extrae el CID limpio (y subruta si existe) a partir de una URI ipfs://, URL de gateway o CID puro.
  */
 export function extractIpfsCidPath(uriOrCid) {
@@ -39,43 +64,52 @@ export function extractIpfsCidPath(uriOrCid) {
     return "";
   }
 
+  let extracted = "";
   if (trimmed.toLowerCase().startsWith("ipfs://")) {
-    return trimmed
+    extracted = trimmed
       .replace(/^ipfs:\/\/+/i, "")
       .replace(/^ipfs\/+/i, "")
       .replace(/^\/+/, "");
-  }
-
-  if (trimmed.toLowerCase().startsWith("/ipfs/")) {
-    return trimmed.replace(/^\/ipfs\/+/i, "");
-  }
-
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+  } else if (trimmed.toLowerCase().startsWith("/ipfs/")) {
+    extracted = trimmed.replace(/^\/ipfs\/+/i, "");
+  } else if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
     try {
       const urlObj = new URL(trimmed);
       const cleanPath = urlObj.pathname.replace(/\/+/g, "/");
       if (cleanPath.toLowerCase().startsWith("/ipfs/")) {
-        return cleanPath.replace(/^\/ipfs\/+/i, "");
-      }
-      const rootCandidate = cleanPath.replace(/^\/+/, "");
-      if (
-        /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|baf[a-z0-9]{40,})/i.test(rootCandidate)
-      ) {
-        return rootCandidate;
+        extracted = cleanPath.replace(/^\/ipfs\/+/i, "");
+      } else {
+        const rootCandidate = cleanPath.replace(/^\/+/, "");
+        if (
+          /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|baf[a-z0-9]{40,})/i.test(rootCandidate)
+        ) {
+          extracted = rootCandidate;
+        }
       }
     } catch {
       return "";
     }
-    return "";
+  } else {
+    extracted = trimmed.replace(/^\/+/, "").replace(/^ipfs\/+/i, "");
   }
 
-  return trimmed.replace(/^\/+/, "").replace(/^ipfs\/+/i, "");
+  if (!extracted) return "";
+
+  // Si el CID corresponde a un directorio conocido sin subruta, anexar su subruta interna
+  const parts = extracted.split("/");
+  const baseCid = parts[0];
+  if (parts.length === 1 && KNOWN_IPFS_DIRECTORY_SUBPATHS[baseCid]) {
+    return `${baseCid}/${encodeURIComponent(KNOWN_IPFS_DIRECTORY_SUBPATHS[baseCid])}`;
+  }
+
+  return extracted;
 }
 
 /**
  * Convierte cualquier `ipfs://CID`, CID puro o URL de gateway en una URL HTTPS válida:
  * - Limpia barras repetidas en `VITE_PINATA_GATEWAY` (evita `//ipfs/`).
  * - Convierte `ipfs://CID` o CID puro en `https://<gateway>/ipfs/<CID>`.
+ * - Resuelve subrutas para CIDs de directorios conocidos.
  * - Repara URLs de gateways Pinata a las que les faltaba `/ipfs/` antes del CID.
  * - Deja intactas las URLs `https://` externas válidas y los `data:` URIs.
  * - Descarta URLs temporales `blob:` para evitar imágenes rotas al cambiar de vista.
@@ -97,31 +131,39 @@ export function resolveIpfsUrl(uriOrCid) {
 
   const gatewayBase = getNormalizedGatewayBase();
 
-  // 1. Esquema ipfs://
-  if (trimmed.toLowerCase().startsWith("ipfs://")) {
+  // 1. Esquema ipfs:// o ruta /ipfs/
+  if (
+    trimmed.toLowerCase().startsWith("ipfs://") ||
+    trimmed.toLowerCase().startsWith("/ipfs/")
+  ) {
     const cidPath = extractIpfsCidPath(trimmed);
     return cidPath ? `${gatewayBase}${cidPath}` : "";
   }
 
-  // 2. Ruta relativa /ipfs/<CID>
-  if (trimmed.toLowerCase().startsWith("/ipfs/")) {
-    const cidPath = trimmed.replace(/^\/ipfs\/+/i, "");
-    return cidPath ? `${gatewayBase}${cidPath}` : "";
-  }
-
-  // 3. URLs http:// o https://
+  // 2. URLs http:// o https://
   if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
     try {
       const urlObj = new URL(trimmed);
-      // Limpiar barras repetidas en el pathname (ej. //ipfs/CID -> /ipfs/CID)
       const cleanPath = urlObj.pathname.replace(/\/+/g, "/");
       const rootCandidate = cleanPath.replace(/^\/+/, "");
 
-      // Si es una URL de gateway con un CID en la raíz sin /ipfs/, normalizar a /ipfs/<CID>
+      // Si la URL apunta a un CID IPFS (con o sin /ipfs/)
+      if (cleanPath.toLowerCase().startsWith("/ipfs/")) {
+        const rawCidPath = cleanPath.replace(/^\/ipfs\/+/i, "");
+        const [baseCid, ...rest] = rawCidPath.split("/");
+        if (rest.length === 0 && KNOWN_IPFS_DIRECTORY_SUBPATHS[baseCid]) {
+          return `${gatewayBase}${baseCid}/${encodeURIComponent(KNOWN_IPFS_DIRECTORY_SUBPATHS[baseCid])}`;
+        }
+        return `${urlObj.origin}/ipfs/${rawCidPath}${urlObj.search}${urlObj.hash}`;
+      }
+
       if (
-        !cleanPath.toLowerCase().startsWith("/ipfs/") &&
         /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|baf[a-z0-9]{40,})/i.test(rootCandidate)
       ) {
+        const [baseCid, ...rest] = rootCandidate.split("/");
+        if (rest.length === 0 && KNOWN_IPFS_DIRECTORY_SUBPATHS[baseCid]) {
+          return `${gatewayBase}${baseCid}/${encodeURIComponent(KNOWN_IPFS_DIRECTORY_SUBPATHS[baseCid])}`;
+        }
         return `${urlObj.origin}/ipfs/${rootCandidate}${urlObj.search}${urlObj.hash}`;
       }
 
@@ -131,15 +173,16 @@ export function resolveIpfsUrl(uriOrCid) {
     }
   }
 
-  // 4. CID puro (ej. "bafkrei..." o "Qm...")
-  const cleanCid = trimmed.replace(/^\/+/, "").replace(/^ipfs\/+/i, "");
-  return `${gatewayBase}${cleanCid}`;
+  // 3. CID puro (ej. "bafkrei..." o "Qm...")
+  const cleanCid = extractIpfsCidPath(trimmed);
+  return cleanCid ? `${gatewayBase}${cleanCid}` : "";
 }
 
 /**
  * Devuelve una lista de URLs de gateways IPFS de respaldo
- * (ipfs.io, gateway.pinata.cloud, dweb.link, cloudflare-ipfs)
+ * (gateway.pinata.cloud, dweb.link, ipfs.io)
  * en caso de que el gateway primario tarde o falle al cargar una imagen.
+ * Se eliminó el dominio descontinuado cloudflare-ipfs.com.
  */
 export function getFallbackIpfsGatewayUrls(uriOrCid) {
   const cidPath = extractIpfsCidPath(uriOrCid);
@@ -147,9 +190,8 @@ export function getFallbackIpfsGatewayUrls(uriOrCid) {
   const primary = resolveIpfsUrl(uriOrCid);
   const candidates = [
     `https://gateway.pinata.cloud/ipfs/${cidPath}`,
-    `https://ipfs.io/ipfs/${cidPath}`,
     `https://dweb.link/ipfs/${cidPath}`,
-    `https://cloudflare-ipfs.com/ipfs/${cidPath}`,
+    `https://ipfs.io/ipfs/${cidPath}`,
   ];
   return candidates.filter((u) => u && u !== primary);
 }
@@ -271,22 +313,26 @@ export function validatePhotoFile(file) {
 export async function uploadPhotoToIPFS(photoFile, title = "") {
   await validatePhotoFileSecurity(photoFile);
   const jwt = await getOrFetchPinataToken();
-  const safeTitle = sanitizeTextInput(title);
+  const cleanTitle = sanitizePinataName(title);
+  const cleanFileName = sanitizePinataName(photoFile?.name || "photo.jpg");
 
   const formData = new FormData();
-  formData.append("file", photoFile);
+  formData.append("file", photoFile, cleanFileName);
 
   const pinataMetadata = JSON.stringify({
-    name: safeTitle
-      ? `BlockMaker_Photo_${safeTitle}_${photoFile.name}`
-      : `BlockMaker_Photo_${photoFile.name}`,
+    name: cleanTitle
+      ? `BlockMaker_Photo_${cleanTitle}_${cleanFileName}`
+      : `BlockMaker_Photo_${cleanFileName}`,
     keyvalues: {
       app: "BlockMaker",
       type: "product-photo",
     },
   });
   formData.append("pinataMetadata", pinataMetadata);
-  formData.append("pinataOptions", JSON.stringify({ cidVersion: 1 }));
+  formData.append(
+    "pinataOptions",
+    JSON.stringify({ cidVersion: 1, wrapWithDirectory: false })
+  );
 
   const response = await fetch(PINATA_FILE_ENDPOINT, {
     method: "POST",
@@ -341,21 +387,22 @@ export async function uploadPhotoToIPFS(photoFile, title = "") {
  */
 export async function uploadModelFileToIPFS(file, title = "") {
   const format = await validate3DFileSecurity(file);
-  const safeTitle = sanitizeTextInput(title);
+  const cleanTitle = sanitizePinataName(title);
+  const cleanFileName = sanitizePinataName(file?.name || `model.${format.toLowerCase()}`);
   const jwt = await getOrFetchPinataToken();
 
   const formData = new FormData();
-  formData.append("file", file);
+  formData.append("file", file, cleanFileName);
 
   const pinataMetadata = JSON.stringify({
-    name: safeTitle
-      ? `BlockMaker_3D_${safeTitle}_${file.name}`
-      : `BlockMaker_3D_${file.name}`,
+    name: cleanTitle
+      ? `BlockMaker_3D_${cleanTitle}_${cleanFileName}`
+      : `BlockMaker_3D_${cleanFileName}`,
     keyvalues: {
       app: "BlockMaker",
       network: "Soneium Minato",
       fileFormat: format,
-      originalFileName: file.name,
+      originalFileName: cleanFileName,
       fileSize: String(file.size),
     },
   });
@@ -363,6 +410,7 @@ export async function uploadModelFileToIPFS(file, title = "") {
 
   const pinataOptions = JSON.stringify({
     cidVersion: 1,
+    wrapWithDirectory: false,
   });
   formData.append("pinataOptions", pinataOptions);
 
@@ -515,12 +563,15 @@ export async function uploadMetadataJsonToIPFS({
     },
   };
 
+  const cleanTitle = sanitizePinataName(safeTitle);
+
   const payload = {
     pinataOptions: {
       cidVersion: 1,
+      wrapWithDirectory: false,
     },
     pinataMetadata: {
-      name: `BlockMaker_Metadata_${safeTitle}`,
+      name: `BlockMaker_Metadata_${cleanTitle || "Design"}`,
       keyvalues: {
         app: "BlockMaker",
         type: "erc1155-metadata",

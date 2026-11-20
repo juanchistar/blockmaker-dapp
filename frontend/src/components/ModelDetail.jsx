@@ -299,90 +299,12 @@ export default function ModelDetail({
     };
   }, [id, isModerated, catalogModel, publicClient, isContractDeployed, contractAddress, address]);
 
-  if (isModerated) {
-    return (
-      <div className="space-y-6">
-        <button
-          type="button"
-          onClick={() => navigate("/")}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-gray-300 hover:text-white text-xs sm:text-sm font-medium transition shadow-md"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{t("detail.backToMarket")}</span>
-        </button>
-
-        <div className="rounded-2xl bg-gray-900 border border-gray-800 p-10 sm:p-14 text-center space-y-5 shadow-xl max-w-2xl mx-auto">
-          <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center mx-auto text-rose-400">
-            <Flag className="w-7 h-7" />
-          </div>
-          <div className="space-y-2">
-            <h2 className="text-lg sm:text-xl font-bold text-white">
-              Este modelo no está disponible o fue retirado del marketplace
-            </h2>
-            <p className="text-xs sm:text-sm text-gray-400 max-w-md mx-auto leading-relaxed">
-              {t("detail.moderatedHint", {
-                defaultValue:
-                  "El acceso a los archivos 3D y la compra de licencias para este diseño han sido deshabilitados.",
-              })}
-            </p>
-          </div>
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={() => navigate("/")}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-indigo-600/25 transition"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>
-                {t("detail.backToHome", { defaultValue: "Volver al inicio" })}
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (isLoadingChain && !model) {
-    return (
-      <div className="rounded-2xl bg-gray-900 p-12 text-center space-y-4 shadow-lg">
-        <div className="w-8 h-8 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin mx-auto" />
-        <p className="text-sm text-gray-300">
-          {t("detail.loadingChain", { id })}
-        </p>
-      </div>
-    );
-  }
-
-  if (!model) {
-    return (
-      <div className="space-y-6">
-        <button
-          type="button"
-          onClick={() => navigate("/")}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-gray-300 hover:text-white text-xs sm:text-sm font-medium transition shadow-md"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{t("detail.backToMarket")}</span>
-        </button>
-
-        <div className="rounded-2xl bg-gray-900 p-12 text-center space-y-3 shadow-lg">
-          <h2 className="text-lg font-bold text-white">
-            {t("detail.notFoundTitle", { id })}
-          </h2>
-          <p className="text-xs sm:text-sm text-gray-400 max-w-md mx-auto">
-            {t("detail.notFoundHint")}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  const isOwned = Boolean(model.isUnlocked || hasErc1155Balance);
-  const isThisBuying = isBuying && buyingTokenId === model.tokenId;
-  const isThisDownloading = isDownloadingId === model.tokenId;
+  const isOwned = Boolean(model?.isUnlocked || hasErc1155Balance);
+  const isThisBuying = Boolean(isBuying && model && buyingTokenId === model.tokenId);
+  const isThisDownloading = Boolean(model && isDownloadingId === model.tokenId);
 
   // Recolectar y resolver todas las fotos reales desde IPFS (descartando blob: expirados) con useMemo
+  // Ejecutado incondicionalmente arriba para cumplir estrictamente las Reglas de Hooks de React
   const resolvedPhotos = useMemo(() => {
     if (!model) return [];
     const rawPhotoSources =
@@ -478,6 +400,85 @@ export default function ModelDetail({
 
     return () => clearTimeout(timer);
   }, [activeDisplayUrl, safeActiveIdx, isActiveLoaded, handlePhotoError, activePhotoEntry]);
+
+  if (isModerated) {
+    return (
+      <div className="space-y-6">
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-gray-300 hover:text-white text-xs sm:text-sm font-medium transition shadow-md"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t("detail.backToMarket")}</span>
+        </button>
+
+        <div className="rounded-2xl bg-gray-900 border border-gray-800 p-10 sm:p-14 text-center space-y-5 shadow-xl max-w-2xl mx-auto">
+          <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center mx-auto text-rose-400">
+            <Flag className="w-7 h-7" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-lg sm:text-xl font-bold text-white">
+              Este modelo no está disponible o fue retirado del marketplace
+            </h2>
+            <p className="text-xs sm:text-sm text-gray-400 max-w-md mx-auto leading-relaxed">
+              {t("detail.moderatedHint", {
+                defaultValue:
+                  "El acceso a los archivos 3D y la compra de licencias para este diseño han sido deshabilitados.",
+              })}
+            </p>
+          </div>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-indigo-600/25 transition"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>
+                {t("detail.backToHome", { defaultValue: "Volver al inicio" })}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isLoadingChain && !model) {
+    return (
+      <div className="rounded-2xl bg-gray-900 p-12 text-center space-y-4 shadow-lg">
+        <div className="w-8 h-8 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-sm text-gray-300">
+          {t("detail.loadingChain", { id })}
+        </p>
+      </div>
+    );
+  }
+
+  if (!model) {
+    return (
+      <div className="space-y-6">
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-gray-300 hover:text-white text-xs sm:text-sm font-medium transition shadow-md"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t("detail.backToMarket")}</span>
+        </button>
+
+        <div className="rounded-2xl bg-gray-900 p-12 text-center space-y-3 shadow-lg">
+          <h2 className="text-lg font-bold text-white">
+            {t("detail.notFoundTitle", { id })}
+          </h2>
+          <p className="text-xs sm:text-sm text-gray-400 max-w-md mx-auto">
+            {t("detail.notFoundHint")}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const fileSizeBadge = formatFileSize(model);
 
@@ -662,7 +663,7 @@ export default function ModelDetail({
                     const isThumbFailed = thumbStage >= (entry.urls?.length || 1);
                     return (
                       <button
-                        key={entry.primaryUrl || idx}
+                        key={`photo-thumb-${idx}-${entry.primaryUrl || idx}`}
                         type="button"
                         onClick={() => setActivePhotoIdx(idx)}
                         className={`w-16 h-16 rounded-xl overflow-hidden bg-gray-950 transition ${
