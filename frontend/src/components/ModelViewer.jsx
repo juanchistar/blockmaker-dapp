@@ -2,7 +2,8 @@ import React, { Suspense, useEffect, useState, useRef, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, Center, Html } from "@react-three/drei";
-import { RotateCcw, Box, Eye, Sparkles } from "lucide-react";
+import { RotateCcw, Box, Eye, Sparkles, Layers } from "lucide-react";
+import * as THREE from "three";
 import { resolveIpfsUrl } from "../services/pinataService";
 import { getPresetStlUrl } from "../utils/stlGenerator";
 import { parse3DArrayBuffer } from "../utils/modelParser";
@@ -42,6 +43,7 @@ function createSuspenseResource(promise) {
       if (status === "error") throw result;
       return result;
     },
+    promise,
   };
 }
 
@@ -61,6 +63,7 @@ function getGeometryResource({ modelFile, modelUrl, presetFallback }) {
       read() {
         return cachedGeom;
       },
+      promise: Promise.resolve(cachedGeom),
     };
     geometryResourceCache.set(cacheKey, instantResource);
     return instantResource;
@@ -128,15 +131,31 @@ function MeshLoadingFallback() {
 }
 
 /**
- * Subcomponente suspendido que lee la geometría 3D (.STL o .3MF) dentro de <Suspense>
+ * Subcomponente suspendido que lee la geometría 3D (.STL o .3MF multi-placa) dentro de <Suspense>
  */
-function SuspendedMesh({ resource, color, wireframe }) {
-  const geometry = resource.read();
-  if (!geometry) return null;
+function SuspendedMesh({ resource, selectedPlateId = "all", color, wireframe }) {
+  const modelData = resource.read();
+  if (!modelData) return null;
+
+  // Extraer la geometría activa según la placa seleccionada o el conjunto completo
+  const activeGeometry = useMemo(() => {
+    if (modelData.isBufferGeometry || modelData instanceof THREE.BufferGeometry) {
+      return modelData;
+    }
+    if (selectedPlateId === "all" || !modelData.plates?.length) {
+      return modelData.geometry;
+    }
+    const foundPlate = modelData.plates.find(
+      (p) => String(p.id) === String(selectedPlateId)
+    );
+    return foundPlate?.geometry || modelData.geometry;
+  }, [modelData, selectedPlateId]);
+
+  if (!activeGeometry) return null;
 
   return (
-    <Center>
-      <mesh geometry={geometry} castShadow receiveShadow>
+    <Center key={String(selectedPlateId)}>
+      <mesh geometry={activeGeometry} castShadow receiveShadow>
         <meshStandardMaterial
           color={color}
           roughness={0.28}
@@ -167,6 +186,8 @@ export default function ModelViewer({
   const [color, setColor] = useState(initialColor);
   const [contextLost, setContextLost] = useState(false);
   const [canvasKey, setCanvasKey] = useState(0);
+  const [selectedPlateId, setSelectedPlateId] = useState("all");
+  const [modelMeta, setModelMeta] = useState(null);
   const controlsRef = useRef(null);
   const rendererRef = useRef(null);
 
@@ -213,13 +234,34 @@ export default function ModelViewer({
   );
 
   useEffect(() => {
+    let isMounted = true;
+    setSelectedPlateId("all");
+    if (geometryResource?.promise) {
+      geometryResource.promise
+        .then((res) => {
+          if (isMounted) {
+            setModelMeta(res);
+          }
+        })
+        .catch(() => {});
+    }
     if (controlsRef.current) {
       controlsRef.current.reset();
     }
+    return () => {
+      isMounted = false;
+    };
   }, [geometryResource]);
 
   const handleResetCamera = (e) => {
     e.stopPropagation();
+    if (controlsRef.current) {
+      controlsRef.current.reset();
+    }
+  };
+
+  const handleSelectPlate = (plateId) => {
+    setSelectedPlateId(plateId);
     if (controlsRef.current) {
       controlsRef.current.reset();
     }
@@ -242,6 +284,47 @@ export default function ModelViewer({
         <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-900/85 text-[11px] font-medium text-gray-300 backdrop-blur-md pointer-events-none shadow-sm">
           <Box className="w-3.5 h-3.5 text-indigo-400" />
           <span>{t("viewer.badge")}</span>
+        </div>
+      )}
+
+      {/* Selector de Placas para proyectos Multi-Placa (ej. Bambu Studio / OrcaSlicer) */}
+      {modelMeta?.plates && modelMeta.plates.length > 1 && (
+        <div
+          className="absolute top-12 left-3 z-10 flex items-center gap-1.5 p-1 rounded-xl bg-gray-900/90 border border-gray-800/80 backdrop-blur-md shadow-lg max-w-[calc(100%-1.5rem)] overflow-x-auto scrollbar-none"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center gap-1 px-1.5 text-[11px] font-semibold text-gray-400 shrink-0">
+            <Layers className="w-3.5 h-3.5 text-indigo-400" />
+            <span className="hidden sm:inline">{t("viewer.plates", { defaultValue: "Placas:" })}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleSelectPlate("all")}
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all shadow-sm ${
+              selectedPlateId === "all"
+                ? "bg-indigo-600 text-white shadow-indigo-500/25 ring-1 ring-indigo-400/50"
+                : "bg-gray-800/70 text-gray-300 hover:text-white hover:bg-gray-700/80"
+            }`}
+          >
+            {t("viewer.allPlates", { defaultValue: "Todas las placas" })} ({modelMeta.plates.length})
+          </button>
+
+          {modelMeta.plates.map((plate) => (
+            <button
+              key={plate.id}
+              type="button"
+              onClick={() => handleSelectPlate(plate.id)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all shadow-sm ${
+                String(selectedPlateId) === String(plate.id)
+                  ? "bg-indigo-600 text-white font-semibold shadow-indigo-500/25 ring-1 ring-indigo-400/50"
+                  : "bg-gray-800/70 text-gray-300 hover:text-white hover:bg-gray-700/80"
+              }`}
+              title={`${plate.name} - ${plate.triangleCount?.toLocaleString() || 0} triángulos`}
+            >
+              {plate.name || `${t("viewer.plate", { defaultValue: "Placa" })} ${plate.id}`}
+            </button>
+          ))}
         </div>
       )}
 
@@ -370,6 +453,7 @@ export default function ModelViewer({
         <Suspense fallback={<MeshLoadingFallback />}>
           <SuspendedMesh
             resource={geometryResource}
+            selectedPlateId={selectedPlateId}
             color={color}
             wireframe={wireframe}
           />
