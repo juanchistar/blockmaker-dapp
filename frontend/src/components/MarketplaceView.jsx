@@ -816,7 +816,11 @@ export default function MarketplaceView({
               isDownloading={isDownloadingId === design.tokenId}
               onInspect={(item) => {
                 setSelectedDesign(item);
-                setModalViewMode("3d");
+                const hasPhotos =
+                  (Array.isArray(item.photos) && item.photos.length > 0) ||
+                  (Array.isArray(item.photoUris) && item.photoUris.length > 0) ||
+                  Boolean(item.image);
+                setModalViewMode(hasPhotos ? "photos" : "3d");
                 setActivePhotoIdx(0);
                 setLicenseAmount(1);
                 recordInspectedModel(item.tokenId ?? item.id, address);
@@ -841,18 +845,6 @@ export default function MarketplaceView({
             <div className="lg:col-span-3 p-4 bg-gray-950 flex flex-col justify-between space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 bg-gray-900 p-1 rounded-xl text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setModalViewMode("3d")}
-                    className={`px-3 py-1 rounded-lg font-medium transition flex items-center gap-1.5 ${
-                      modalViewMode === "3d"
-                        ? "bg-indigo-600 text-white"
-                        : "text-gray-400 hover:text-white"
-                    }`}
-                  >
-                    <Box className="w-3.5 h-3.5" />
-                    <span>{t("viewer.model3d")}</span>
-                  </button>
                   {selectedDesign.photos?.length > 0 && (
                     <button
                       type="button"
@@ -867,6 +859,18 @@ export default function MarketplaceView({
                       <span>{t("viewer.realPhotos", { count: selectedDesign.photos.length })}</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setModalViewMode("3d")}
+                    className={`px-3 py-1 rounded-lg font-medium transition flex items-center gap-1.5 ${
+                      modalViewMode === "3d"
+                        ? "bg-indigo-600 text-white"
+                        : "text-gray-400 hover:text-white"
+                    }`}
+                  >
+                    <Box className="w-3.5 h-3.5" />
+                    <span>{t("viewer.model3d")}</span>
+                  </button>
                 </div>
               </div>
 

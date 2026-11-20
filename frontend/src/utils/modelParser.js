@@ -5,9 +5,10 @@ import { unzipSync, strFromU8 } from "three/examples/jsm/libs/fflate.module.js";
 /**
  * Normaliza, centra y escala cualquier BufferGeometry para que encaje perfectamente en el visor 3D.
  * También corrige la orientación Z-up (típica de STL/3MF de impresión 3D) a Y-up de Three.js.
+ * Optimizado para mutar in-place sin duplicar memoria con clone().
  */
-export function normalizeGeometry(rawGeometry) {
-  const geometry = rawGeometry.clone();
+export function normalizeGeometry(geometry) {
+  if (!geometry) return null;
 
   // En impresión 3D (STL y 3MF), el eje vertical suele ser Z. Rotamos -90° en X para que quede erguido en Three.js (Y-up).
   geometry.rotateX(-Math.PI / 2);
@@ -17,11 +18,13 @@ export function normalizeGeometry(rawGeometry) {
   geometry.center();
 
   const box = geometry.boundingBox;
-  const size = new THREE.Vector3();
-  box.getSize(size);
-  const maxDim = Math.max(size.x, size.y, size.z) || 1;
-  const targetScale = 2.6 / maxDim;
-  geometry.scale(targetScale, targetScale, targetScale);
+  if (box) {
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    const targetScale = 2.6 / maxDim;
+    geometry.scale(targetScale, targetScale, targetScale);
+  }
 
   return geometry;
 }
@@ -29,12 +32,11 @@ export function normalizeGeometry(rawGeometry) {
 /**
  * Parsea un archivo .3MF (incluyendo 3MF estándar y 3MF multiparte de Bambu Studio / MakerWorld / PrusaSlicer)
  * extrayendo todas las mallas XML (<mesh><vertices>...<triangles>...) dentro del contenedor ZIP.
+ * Optimizado con Float32Array para decodificar geometrías densas (~15 MB) con alta fluidez sin re-asignaciones.
  */
 export function parse3MFArrayBuffer(arrayBuffer) {
   const uint8 = new Uint8Array(arrayBuffer);
   const zipEntries = unzipSync(uint8);
-
-  const positions = [];
 
   // Recorremos todos los archivos .model dentro del paquete 3MF (ej. 3D/3dmodel.model y 3D/Objects/*.model)
   const modelFiles = Object.keys(zipEntries).filter((name) =>
@@ -44,6 +46,9 @@ export function parse3MFArrayBuffer(arrayBuffer) {
   if (modelFiles.length === 0) {
     throw new Error("El archivo .3MF no contiene modelos 3D internos (.model).");
   }
+
+  const chunks = [];
+  let totalFloats = 0;
 
   for (const fileName of modelFiles) {
     const xmlText = strFromU8(zipEntries[fileName]);
@@ -55,59 +60,94 @@ export function parse3MFArrayBuffer(arrayBuffer) {
     while ((meshMatch = meshRegex.exec(xmlText)) !== null) {
       const meshContent = meshMatch[1];
 
-      // Extraer todos los <vertex x="..." y="..." z="..." />
-      const vertices = [];
+      // 1. Extraer todos los <vertex x="..." y="..." z="..." />
+      const vCoords = [];
       const vertexRegex =
         /<vertex\s+[^>]*?x\s*=\s*["']([^"']+)["'][^>]*?y\s*=\s*["']([^"']+)["'][^>]*?z\s*=\s*["']([^"']+)["'][^>]*?\/?>/gi;
       let vMatch;
       while ((vMatch = vertexRegex.exec(meshContent)) !== null) {
-        vertices.push(
+        vCoords.push(
           parseFloat(vMatch[1]),
           parseFloat(vMatch[2]),
           parseFloat(vMatch[3])
         );
       }
 
-      if (vertices.length === 0) continue;
+      if (vCoords.length === 0) continue;
 
-      // Extraer todos los <triangle v1="..." v2="..." v3="..." />
+      // 2. Extraer todos los <triangle v1="..." v2="..." v3="..." />
+      const tMatches = [];
       const triangleRegex =
         /<triangle\s+[^>]*?v1\s*=\s*["'](\d+)["'][^>]*?v2\s*=\s*["'](\d+)["'][^>]*?v3\s*=\s*["'](\d+)["'][^>]*?\/?>/gi;
       let tMatch;
       while ((tMatch = triangleRegex.exec(meshContent)) !== null) {
-        const i1 = parseInt(tMatch[1], 10) * 3;
-        const i2 = parseInt(tMatch[2], 10) * 3;
-        const i3 = parseInt(tMatch[3], 10) * 3;
+        tMatches.push(
+          parseInt(tMatch[1], 10),
+          parseInt(tMatch[2], 10),
+          parseInt(tMatch[3], 10)
+        );
+      }
+
+      const triCount = (tMatches.length / 3) | 0;
+      if (triCount === 0) continue;
+
+      // Buffer tipado pre-asignado para los triángulos de esta malla
+      const meshPositions = new Float32Array(triCount * 9);
+      let pIdx = 0;
+      const vLen = vCoords.length;
+
+      for (let i = 0; i < tMatches.length; i += 3) {
+        const i1 = tMatches[i] * 3;
+        const i2 = tMatches[i + 1] * 3;
+        const i3 = tMatches[i + 2] * 3;
 
         if (
-          i1 + 2 < vertices.length &&
-          i2 + 2 < vertices.length &&
-          i3 + 2 < vertices.length
+          i1 + 2 < vLen &&
+          i2 + 2 < vLen &&
+          i3 + 2 < vLen
         ) {
-          positions.push(
-            vertices[i1],
-            vertices[i1 + 1],
-            vertices[i1 + 2],
-            vertices[i2],
-            vertices[i2 + 1],
-            vertices[i2 + 2],
-            vertices[i3],
-            vertices[i3 + 1],
-            vertices[i3 + 2]
-          );
+          meshPositions[pIdx++] = vCoords[i1];
+          meshPositions[pIdx++] = vCoords[i1 + 1];
+          meshPositions[pIdx++] = vCoords[i1 + 2];
+          meshPositions[pIdx++] = vCoords[i2];
+          meshPositions[pIdx++] = vCoords[i2 + 1];
+          meshPositions[pIdx++] = vCoords[i2 + 2];
+          meshPositions[pIdx++] = vCoords[i3];
+          meshPositions[pIdx++] = vCoords[i3 + 1];
+          meshPositions[pIdx++] = vCoords[i3 + 2];
         }
+      }
+
+      if (pIdx > 0) {
+        const actualChunk =
+          pIdx === meshPositions.length ? meshPositions : meshPositions.subarray(0, pIdx);
+        chunks.push(actualChunk);
+        totalFloats += actualChunk.length;
       }
     }
   }
 
-  if (positions.length === 0) {
+  if (totalFloats === 0) {
     throw new Error("No se encontraron triángulos 3D válidos dentro del archivo .3MF.");
+  }
+
+  // Unificar chunks en un único Float32Array contiguo
+  let finalPositions;
+  if (chunks.length === 1) {
+    finalPositions = chunks[0];
+  } else {
+    finalPositions = new Float32Array(totalFloats);
+    let offset = 0;
+    for (const chunk of chunks) {
+      finalPositions.set(chunk, offset);
+      offset += chunk.length;
+    }
   }
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
     "position",
-    new THREE.Float32BufferAttribute(positions, 3)
+    new THREE.BufferAttribute(finalPositions, 3)
   );
   return normalizeGeometry(geometry);
 }

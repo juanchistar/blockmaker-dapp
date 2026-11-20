@@ -155,6 +155,7 @@ const resources = {
       },
       viewer: {
         loading: "Cargando modelo 3D...",
+        loadingHint: "Descargando y optimizando malla geométrica...",
         parsing: "Procesando geometría STL...",
         error: "No se pudo cargar el modelo 3D",
         badge: "Visor 3D · OrbitControls",
@@ -552,6 +553,7 @@ const resources = {
       },
       viewer: {
         loading: "Loading 3D model...",
+        loadingHint: "Downloading and optimizing 3D mesh...",
         parsing: "Parsing STL geometry...",
         error: "Failed to load 3D model",
         badge: "3D Viewer · OrbitControls",

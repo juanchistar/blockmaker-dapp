@@ -177,7 +177,7 @@ export default function MintingView({
       const cleanName = selectedFile.name
         .replace(/\.[^/.]+$/, "")
         .replace(/[-_+]/g, " ");
-      setTitle(sanitizeTextInput(cleanName));
+      setTitle((prev) => (prev && prev.trim().length > 0 ? prev : sanitizeTextInput(cleanName)));
     } catch (err) {
       console.error("Error en validación de archivo 3D:", err);
       setErrorMessage(err.message);
@@ -564,7 +564,22 @@ export default function MintingView({
           )}
 
           <fieldset disabled={isMinting || isConfirmed} className="space-y-5">
-          {/* 1. Dropzone de Archivo 3D con soporte Click + Drag & Drop */}
+          {/* 1. Título del Diseño (Punto 1 - Arriba de todo) */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              {t("mint.designTitle")}
+            </label>
+            <input
+              type="text"
+              required
+              placeholder={t("mint.designTitlePlaceholder")}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500 shadow-sm transition"
+            />
+          </div>
+
+          {/* 2. Dropzone de Archivo 3D con soporte Click + Drag & Drop (Punto 2) */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
               {t("upload.title")}
@@ -619,7 +634,7 @@ export default function MintingView({
             </label>
           </div>
 
-          {/* 2. Carga de Fotos Reales del Producto Impreso */}
+          {/* 3. Carga de Fotos Reales del Producto Impreso (Punto 3) */}
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
@@ -718,22 +733,8 @@ export default function MintingView({
             )}
           </div>
 
-          {/* Título, Autor y Categoría */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                {t("mint.designTitle")}
-              </label>
-              <input
-                type="text"
-                required
-                placeholder={t("mint.designTitlePlaceholder")}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
-              />
-            </div>
-
+          {/* 4. Autor y Categoría */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 {t("mint.author")}

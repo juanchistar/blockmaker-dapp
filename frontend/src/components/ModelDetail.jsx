@@ -72,7 +72,7 @@ export default function ModelDetail({
   const publicClient = usePublicClient({ chainId: soneiumMinato.id });
   const isContractDeployed = isValidContractAddress(contractAddress);
 
-  const [viewMode, setViewMode] = useState("3d"); // "3d" | "photos"
+  const [viewMode, setViewMode] = useState("photos"); // "photos" | "3d"
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [photoStageMap, setPhotoStageMap] = useState({}); // { [idx]: 0 (primary) | 1 (secondary ipfs.io) | 2 (failed) }
   const [photoLoadedMap, setPhotoLoadedMap] = useState({});
@@ -88,12 +88,18 @@ export default function ModelDetail({
 
   const model = catalogModel || fetchedModel;
 
-  // Reiniciar estado de fotos al cambiar de modelo
+  // Reiniciar estado de fotos y priorizar fotos reales al cambiar de modelo
   useEffect(() => {
     setActivePhotoIdx(0);
     setPhotoStageMap({});
     setPhotoLoadedMap({});
-  }, [id]);
+    const hasAnyPhotos =
+      (Array.isArray(model?.photos) && model.photos.length > 0) ||
+      (Array.isArray(model?.photoUris) && model.photoUris.length > 0) ||
+      (Array.isArray(model?.photoGatewayUrls) && model.photoGatewayUrls.length > 0) ||
+      Boolean(model?.image);
+    setViewMode(hasAnyPhotos ? "photos" : "3d");
+  }, [id, model]);
 
   const isModerated =
     isTokenHidden(id) || (model && isTokenHidden(model.tokenId ?? model.id));
@@ -391,19 +397,6 @@ export default function ModelDetail({
         <div className="lg:col-span-7 rounded-2xl bg-gray-900 p-4 sm:p-6 shadow-xl space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 bg-gray-950 p-1 rounded-xl text-xs">
-              <button
-                type="button"
-                onClick={() => setViewMode("3d")}
-                className={`px-3.5 py-1.5 rounded-lg font-semibold transition flex items-center gap-1.5 ${
-                  viewMode === "3d"
-                    ? "bg-indigo-600 text-white shadow-md"
-                    : "text-gray-400 hover:text-white"
-                }`}
-              >
-                <Box className="w-4 h-4" />
-                <span>{t("detail.interactiveViewer")}</span>
-              </button>
-
               {hasPhotos && (
                 <button
                   type="button"
@@ -420,6 +413,19 @@ export default function ModelDetail({
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => setViewMode("3d")}
+                className={`px-3.5 py-1.5 rounded-lg font-semibold transition flex items-center gap-1.5 ${
+                  viewMode === "3d"
+                    ? "bg-indigo-600 text-white shadow-md"
+                    : "text-gray-400 hover:text-white"
+                }`}
+              >
+                <Box className="w-4 h-4" />
+                <span>{t("detail.interactiveViewer")}</span>
+              </button>
             </div>
 
             <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-950 text-[11px] text-gray-400">

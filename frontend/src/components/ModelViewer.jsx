@@ -7,8 +7,9 @@ import { resolveIpfsUrl } from "../services/pinataService";
 import { getPresetStlUrl } from "../utils/stlGenerator";
 import { parse3DArrayBuffer } from "../utils/modelParser";
 
-// Caché de recursos compatibles con React <Suspense>
+// Caché de recursos compatibles con React <Suspense> y geometrías ya parseadas
 const geometryResourceCache = new Map();
+const parsedGeometryMemoryCache = new Map();
 
 function createSuspenseResource(promise) {
   let status = "pending";
@@ -41,11 +42,25 @@ function getGeometryResource({ modelFile, modelUrl, presetFallback }) {
     return geometryResourceCache.get(cacheKey);
   }
 
+  // Si la geometría ya fue parseada previamente en memoria, retornar recurso instantáneo (0 ms)
+  if (parsedGeometryMemoryCache.has(cacheKey)) {
+    const cachedGeom = parsedGeometryMemoryCache.get(cacheKey);
+    const instantResource = {
+      read() {
+        return cachedGeom;
+      },
+    };
+    geometryResourceCache.set(cacheKey, instantResource);
+    return instantResource;
+  }
+
   const loadPromise = (async () => {
     try {
       if (modelFile && typeof modelFile.arrayBuffer === "function") {
         const buffer = await modelFile.arrayBuffer();
-        return parse3DArrayBuffer(buffer, modelFile.name || "");
+        const parsed = parse3DArrayBuffer(buffer, modelFile.name || "");
+        parsedGeometryMemoryCache.set(cacheKey, parsed);
+        return parsed;
       }
 
       const targetUrl =
@@ -60,13 +75,16 @@ function getGeometryResource({ modelFile, modelUrl, presetFallback }) {
         throw new Error(`HTTP ${response.status}`);
       }
       const buffer = await response.arrayBuffer();
-      return parse3DArrayBuffer(buffer, targetUrl);
+      const parsed = parse3DArrayBuffer(buffer, targetUrl);
+      parsedGeometryMemoryCache.set(cacheKey, parsed);
+      return parsed;
     } catch (err) {
       console.warn("Usando geometría de respaldo tras error al cargar modelo 3D:", err);
       const fallbackUrl = getPresetStlUrl(presetFallback);
       const fallbackRes = await fetch(fallbackUrl);
       const fallbackBuf = await fallbackRes.arrayBuffer();
-      return parse3DArrayBuffer(fallbackBuf, "fallback.stl");
+      const fallbackParsed = parse3DArrayBuffer(fallbackBuf, "fallback.stl");
+      return fallbackParsed;
     }
   })();
 
@@ -82,9 +100,16 @@ function MeshLoadingFallback() {
   const { t } = useTranslation();
   return (
     <Html center>
-      <div className="flex flex-col items-center gap-2.5 px-4 py-3 rounded-xl bg-gray-900/95 text-xs text-gray-100 shadow-xl backdrop-blur-md whitespace-nowrap">
-        <div className="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
-        <span className="font-medium tracking-wide">{t("viewer.loading")}</span>
+      <div className="flex flex-col items-center gap-2 px-5 py-3.5 rounded-2xl bg-gray-900/95 border border-indigo-500/25 text-xs text-gray-100 shadow-2xl backdrop-blur-md whitespace-nowrap animate-fadeIn">
+        <div className="flex items-center gap-2">
+          <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+          <span className="font-semibold text-indigo-300 tracking-wide">
+            {t("viewer.loading", { defaultValue: "Cargando modelo 3D..." })}
+          </span>
+        </div>
+        <span className="text-[11px] text-gray-400">
+          {t("viewer.loadingHint", { defaultValue: "Descargando y optimizando malla geométrica..." })}
+        </span>
       </div>
     </Html>
   );
@@ -310,12 +335,13 @@ export default function ModelViewer({
       <Canvas
         key={canvasKey}
         onCreated={handleCreated}
+        dpr={[1, 1.5]}
         shadows
         camera={{ position: [3.0, 2.2, 3.5], fov: 40 }}
         gl={{
           antialias: true,
           preserveDrawingBuffer: true,
-          powerPreference: "default",
+          powerPreference: "high-performance",
         }}
       >
         <color attach="background" args={["#030712"]} />
