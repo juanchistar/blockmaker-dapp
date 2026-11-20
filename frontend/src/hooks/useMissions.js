@@ -5,6 +5,7 @@ import {
   CONTRACT_ADDRESS,
   DESIGN_REGISTRY_ABI,
   isValidContractAddress,
+  IS_CONTRACT_DEPLOYED,
   publicSoneiumClient,
 } from "../config/contract";
 import { soneiumMinato } from "../config/wagmi";
@@ -590,29 +591,33 @@ export function useMissions({
   // 5.b Auto-verificación de Primera Venta On-Chain (Misión 9)
   useEffect(() => {
     const activeWallet = targetWallet || connectedAccount;
-    if (!activeWallet || !IS_CONTRACT_DEPLOYED) return;
+    if (!activeWallet || !isValidContractAddress(contractAddress)) return;
 
     const mission9 = missions.find((m) => m.id === 9);
     if (!mission9 || mission9.isCompleted) return;
 
     let isMounted = true;
-    checkCreatorOnChainSales(
-      publicClient,
-      contractAddress,
-      activeWallet,
-      creatorModels
-    )
-      .then((res) => {
-        if (isMounted && res?.hasSales) {
-          completeMission(
-            9,
-            "¡Primera venta on-chain verificada en Soneium Minato! +500 pts"
-          );
-        }
-      })
-      .catch((err) => {
-        console.warn("[useMissions] Auto-verificación de venta omitida:", err);
-      });
+    try {
+      checkCreatorOnChainSales(
+        publicClient,
+        contractAddress,
+        activeWallet,
+        creatorModels
+      )
+        .then((res) => {
+          if (isMounted && res?.hasSales) {
+            completeMission(
+              9,
+              "¡Primera venta on-chain verificada en Soneium Minato! +500 pts"
+            );
+          }
+        })
+        .catch((err) => {
+          console.warn("[useMissions] Auto-verificación de venta omitida:", err);
+        });
+    } catch (err) {
+      console.warn("[useMissions] Excepción al lanzar auto-verificación de ventas:", err);
+    }
 
     return () => {
       isMounted = false;
