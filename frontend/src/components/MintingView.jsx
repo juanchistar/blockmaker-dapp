@@ -80,6 +80,7 @@ export default function MintingView({
   const [previewTab, setPreviewTab] = useState("3d"); // "3d" | "photos"
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [isCompressingPhotos, setIsCompressingPhotos] = useState(false);
+  const [isDraggingPhotos, setIsDraggingPhotos] = useState(false);
 
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
@@ -279,6 +280,17 @@ export default function MintingView({
     const droppedFile = e.dataTransfer?.files?.[0];
     if (droppedFile) {
       handleFileChange(droppedFile);
+    }
+  };
+
+  const handlePhotoDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingPhotos(false);
+    if (isCompressingPhotos) return;
+    const droppedFiles = e.dataTransfer?.files;
+    if (droppedFiles && droppedFiles.length > 0) {
+      handlePhotoSelect(droppedFiles);
     }
   };
 
@@ -634,8 +646,25 @@ export default function MintingView({
             </label>
           </div>
 
-          {/* 3. Carga de Fotos Reales del Producto Impreso (Punto 3) */}
-          <div>
+          {/* 3. Carga de Fotos Reales del Producto Impreso (Punto 3 con soporte Drag & Drop) */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!isCompressingPhotos) setIsDraggingPhotos(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDraggingPhotos(false);
+            }}
+            onDrop={handlePhotoDrop}
+            className={`p-2.5 rounded-2xl transition border ${
+              isDraggingPhotos
+                ? "border-cyan-400 bg-cyan-950/20 ring-2 ring-cyan-500/30"
+                : "border-transparent"
+            }`}
+          >
             <div className="flex items-center justify-between mb-2">
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
                 {t("upload.photosTitle")}
@@ -683,10 +712,23 @@ export default function MintingView({
 
               {photoFiles.length < 4 && (
                 <label
-                  className={`flex flex-col items-center justify-center h-24 rounded-xl border-2 border-dashed border-slate-700 hover:border-cyan-500 bg-slate-900/50 hover:bg-slate-900 transition p-2 text-center ${
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!isCompressingPhotos) setIsDraggingPhotos(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDraggingPhotos(false);
+                  }}
+                  onDrop={handlePhotoDrop}
+                  className={`flex flex-col items-center justify-center h-24 rounded-xl border-2 border-dashed transition p-2 text-center ${
                     isCompressingPhotos
-                      ? "opacity-60 cursor-wait pointer-events-none"
-                      : "cursor-pointer"
+                      ? "border-slate-700 opacity-60 cursor-wait pointer-events-none"
+                      : isDraggingPhotos
+                      ? "border-cyan-400 bg-cyan-950/60 scale-[1.02] cursor-copy shadow-lg shadow-cyan-500/20"
+                      : "border-slate-700 hover:border-cyan-500 bg-slate-900/50 hover:bg-slate-900 cursor-pointer"
                   }`}
                 >
                   {isCompressingPhotos ? (
@@ -701,12 +743,12 @@ export default function MintingView({
                     </>
                   ) : (
                     <>
-                      <ImagePlus className="w-5 h-5 text-cyan-400 mb-1" />
+                      <ImagePlus className={`w-5 h-5 mb-1 transition ${isDraggingPhotos ? "text-cyan-300 scale-110" : "text-cyan-400"}`} />
                       <span className="text-[11px] font-medium text-slate-300">
-                        {t("upload.addPhoto")}
+                        {isDraggingPhotos ? "Soltar fotos aquí" : t("upload.addPhoto")}
                       </span>
                       <span className="text-[10px] text-slate-500">
-                        {t("upload.photoFormats")}
+                        {isDraggingPhotos ? "JPG, PNG, WebP" : t("upload.photoFormats")}
                       </span>
                     </>
                   )}

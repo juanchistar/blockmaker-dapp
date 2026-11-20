@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAccount, useChainId } from "wagmi";
@@ -63,6 +63,7 @@ export default function ModelCard({
   // 0 = gateway primario (Pinata), 1 = gateway IPFS público secundario (ipfs.io), 2 = SVG de respaldo
   const [imgFallbackStage, setImgFallbackStage] = useState(0);
   const [isImgLoaded, setIsImgLoaded] = useState(false);
+  const imgRef = useRef(null);
 
   const modelId = design.tokenId ?? design.id;
   const detailPath = `/model/${modelId}`;
@@ -90,8 +91,38 @@ export default function ModelCard({
 
   useEffect(() => {
     setImgFallbackStage(0);
-    setIsImgLoaded(!resolvedPrimaryUrl);
-  }, [rawPhotoCandidate, resolvedPrimaryUrl]);
+
+    // Si no hay foto real, o ya es el SVG fallback, marcar como cargado sin mostrar spinner
+    if (!resolvedPrimaryUrl || resolvedPrimaryUrl === svgFallbackUrl) {
+      setIsImgLoaded(true);
+      return;
+    }
+
+    // Verificar si la imagen ya fue cargada por el navegador (ej. desde caché de disco)
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      setIsImgLoaded(true);
+      return;
+    }
+
+    setIsImgLoaded(false);
+
+    // Timeout de seguridad de 4.5 segundos: si un gateway de IPFS se traba o tarda, conmutar y ocultar spinner
+    const timer = setTimeout(() => {
+      setIsImgLoaded((loaded) => {
+        if (!loaded) {
+          if (imgFallbackStage === 0 && resolvedSecondaryUrl && resolvedSecondaryUrl !== resolvedPrimaryUrl) {
+            setImgFallbackStage(1);
+          } else {
+            setImgFallbackStage(2);
+          }
+          return true; // Quitar el spinner pase lo que pase para no trabar la tarjeta
+        }
+        return loaded;
+      });
+    }, 4500);
+
+    return () => clearTimeout(timer);
+  }, [rawPhotoCandidate, resolvedPrimaryUrl, resolvedSecondaryUrl, svgFallbackUrl]);
 
   let primaryPhotoUrl = svgFallbackUrl;
   if (imgFallbackStage === 0 && resolvedPrimaryUrl) {
@@ -109,8 +140,9 @@ export default function ModelCard({
       setImgFallbackStage(1);
     } else {
       setImgFallbackStage(2);
-      setIsImgLoaded(true);
     }
+    // Desactivar spinner de inmediato ante cualquier error
+    setIsImgLoaded(true);
   };
 
   const fileSizeLabel = formatFileSizeBadge(design);
@@ -158,6 +190,7 @@ export default function ModelCard({
                   </div>
                 )}
                 <img
+                  ref={imgRef}
                   src={primaryPhotoUrl}
                   alt={design.title}
                   loading="lazy"
