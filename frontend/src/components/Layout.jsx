@@ -638,6 +638,19 @@ export default function Layout({
               >
                 <ShieldCheck className="w-5 h-5" />
               </a>
+              <a
+                href="https://soneium.org"
+                target="_blank"
+                rel="noreferrer"
+                title="Soneium Network"
+                className="p-1.5 rounded-lg opacity-80 hover:opacity-100 transition"
+              >
+                <img
+                  src="/soneium-symbol-white.svg"
+                  alt="Soneium"
+                  className="w-5 h-5 object-contain pointer-events-none select-none"
+                />
+              </a>
             </div>
           ) : null}
 
@@ -699,7 +712,21 @@ export default function Layout({
               </a>
 
               <div className="text-[10px] text-gray-500 flex items-center justify-between pt-0.5">
-                <span>Soneium Minato · Chain ID: 1946</span>
+                <a
+                  href="https://soneium.org"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Soneium Minato Testnet (Chain ID: 1946)"
+                  className="inline-flex items-center gap-1.5 opacity-80 hover:opacity-100 transition-opacity"
+                >
+                  <img
+                    src="/soneium-logo-white.svg"
+                    alt="Soneium"
+                    className="h-3.5 w-auto object-contain pointer-events-none select-none"
+                    style={{ maxHeight: "15px" }}
+                  />
+                  <span className="text-[10px] text-gray-400 font-mono">Minato</span>
+                </a>
                 <a
                   href="https://x.com/BlockMaker3D"
                   target="_blank"
@@ -767,10 +794,31 @@ export default function Layout({
           {children}
         </main>
 
-        {/* Footer Global con Enlace de Soporte Oficial */}
+        {/* Footer Global con Branding de Soneium y Enlaces Oficiales */}
         <footer className="mt-auto border-t border-gray-900 bg-gray-950/60 py-6 px-5 sm:px-8 lg:px-10 text-xs text-gray-500 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p>© {new Date().getFullYear()} BlockMaker · Decentralized 3D Marketplace on Soneium</p>
-          <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+          <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4 text-center sm:text-left">
+            <p>© {new Date().getFullYear()} BlockMaker · Decentralized 3D Marketplace</p>
+            <span className="hidden sm:inline-block h-3.5 w-px bg-gray-800" aria-hidden="true" />
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-gray-400 font-medium">Powered by</span>
+              <a
+                href="https://soneium.org"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Soneium Network"
+                aria-label="Soneium Official Website"
+                className="inline-flex items-center opacity-80 hover:opacity-100 transition-opacity duration-200"
+              >
+                <img
+                  src="/soneium-logo-white.svg"
+                  alt="Soneium"
+                  className="h-4 sm:h-[18px] w-auto object-contain pointer-events-none select-none"
+                  style={{ maxHeight: "20px" }}
+                />
+              </a>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 sm:gap-6">
             <a
               href="mailto:blockmaker@cortantescreativos.com.ar"
               title="Contact Support"
