@@ -1,5 +1,9 @@
 import { parseAbiItem } from "viem";
-import { DESIGN_REGISTRY_ABI, isValidContractAddress } from "../config/contract";
+import {
+  DESIGN_REGISTRY_ABI,
+  isValidContractAddress,
+  publicSoneiumClient,
+} from "../config/contract";
 
 /**
  * Servicio centralizado para el rastreo y persistencia de métricas de Quests:
@@ -138,8 +142,10 @@ export async function checkCreatorOnChainSales(
   creatorAddress,
   creatorModels = []
 ) {
+  const client = publicClient || publicSoneiumClient;
+
   if (
-    !publicClient ||
+    !client ||
     !creatorAddress ||
     !isValidContractAddress(contractAddress)
   ) {
@@ -148,9 +154,97 @@ export async function checkCreatorOnChainSales(
 
   const normalizedCreator = creatorAddress.toLowerCase();
 
-  // 1. Consulta directa de eventos DesignPurchased en Soneium Minato
+  // 1. Verificación primaria: Estado contable on-chain de los diseños del creador
+  // Compara totalMinted con balanceOf(creator, tokenId). En DesignRegistry3D,
+  // cuando un comprador ejecuta buyDesign, totalMinted se incrementa mientras que
+  // el balance del creador se mantiene intacto (totalMinted > creatorBalance).
   try {
-    const logs = await publicClient.getLogs({
+    let candidateDesigns = [];
+
+    if (Array.isArray(creatorModels) && creatorModels.length > 0) {
+      candidateDesigns = creatorModels.filter((m) => {
+        if (!m || m.isDemo) return false;
+        const c = String(m.creatorAddress || m.creator || "").toLowerCase();
+        return !c || c === normalizedCreator;
+      });
+    }
+
+    // Si candidateDesigns está vacío, consultar getAllDesigns() del contrato
+    if (candidateDesigns.length === 0) {
+      try {
+        const allDesigns = await client.readContract({
+          address: contractAddress,
+          abi: DESIGN_REGISTRY_ABI,
+          functionName: "getAllDesigns",
+        });
+        if (Array.isArray(allDesigns)) {
+          candidateDesigns = allDesigns.filter(
+            (d) => String(d.creator || "").toLowerCase() === normalizedCreator
+          );
+        }
+      } catch (errDesigns) {
+        console.warn("[questsTracker] Error al llamar getAllDesigns:", errDesigns);
+      }
+    }
+
+    let totalSalesDetected = 0;
+    for (const design of candidateDesigns) {
+      const rawTokenId = design.tokenId ?? design.id;
+      if (rawTokenId === undefined || rawTokenId === null) continue;
+
+      const tokenId = BigInt(rawTokenId);
+
+      try {
+        const designData = await client.readContract({
+          address: contractAddress,
+          abi: DESIGN_REGISTRY_ABI,
+          functionName: "designs",
+          args: [tokenId],
+        });
+
+        const designCreator = String(
+          designData?.[1] ?? designData?.creator ?? ""
+        ).toLowerCase();
+
+        if (designCreator === normalizedCreator || !designCreator) {
+          const totalMinted = BigInt(
+            designData?.[5] ?? designData?.totalMinted ?? design.totalMinted ?? 0
+          );
+
+          if (totalMinted > 0n) {
+            // Consultar el balance del creador para este tokenId
+            const creatorBalance = await client.readContract({
+              address: contractAddress,
+              abi: DESIGN_REGISTRY_ABI,
+              functionName: "balanceOf",
+              args: [creatorAddress, tokenId],
+            });
+
+            // Si totalMinted > creatorBalance, significa que al menos un token fue vendido/adquirido por otro usuario
+            if (totalMinted > BigInt(creatorBalance)) {
+              const salesForThis = Number(totalMinted - BigInt(creatorBalance));
+              totalSalesDetected += Math.max(1, salesForThis);
+            }
+          }
+        }
+      } catch (errToken) {
+        console.warn(`[questsTracker] Error al verificar tokenId ${tokenId}:`, errToken);
+      }
+    }
+
+    if (totalSalesDetected > 0) {
+      return { hasSales: true, count: totalSalesDetected };
+    }
+  } catch (err) {
+    console.warn("[questsTracker] Error en verificación contable de ventas:", err);
+  }
+
+  // 2. Verificación secundaria: Eventos DesignPurchased en rango de bloques seguro (<1000)
+  try {
+    const currentBlock = await client.getBlockNumber();
+    const fromBlock = currentBlock > 950n ? currentBlock - 950n : 0n;
+
+    const logs = await client.getLogs({
       address: contractAddress,
       event: parseAbiItem(
         "event DesignPurchased(uint256 indexed tokenId, address indexed buyer, address indexed creator, uint256 amount, uint256 totalPrice, uint256 feeAmount, uint256 creatorProceeds)"
@@ -158,51 +252,15 @@ export async function checkCreatorOnChainSales(
       args: {
         creator: creatorAddress,
       },
-      fromBlock: 0n,
+      fromBlock,
+      toBlock: currentBlock,
     });
 
     if (logs && logs.length > 0) {
       return { hasSales: true, count: logs.length };
     }
-  } catch (err) {
-    console.warn(
-      "[questsTracker] Consulta de getLogs restringida o con error, verificando estado de designs:",
-      err
-    );
-  }
-
-  // 2. Verificación secundaria: Inspeccionar totalMinted de los diseños acuñados por este creador
-  try {
-    if (Array.isArray(creatorModels) && creatorModels.length > 0) {
-      for (const m of creatorModels) {
-        if (!m.tokenId && m.tokenId !== 0) continue;
-        if (m.isDemo) continue;
-
-        const designData = await publicClient.readContract({
-          address: contractAddress,
-          abi: DESIGN_REGISTRY_ABI,
-          functionName: "designs",
-          args: [BigInt(m.tokenId)],
-        });
-
-        const creator = (designData?.[1] ?? designData?.creator ?? "").toLowerCase();
-        if (creator === normalizedCreator) {
-          const totalMinted = Number(
-            designData?.[5] ?? designData?.totalMinted ?? 0
-          );
-          const initialSupply = Number(
-            designData?.[4] ?? designData?.initialSupply ?? 1
-          );
-
-          // Si se han emitido más tokens que la cantidad inicial acuñada, hubo venta
-          if (totalMinted > initialSupply || (initialSupply === 1 && totalMinted > 1)) {
-            return { hasSales: true, count: totalMinted - initialSupply };
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.warn("[questsTracker] Error al verificar designs on-chain:", err);
+  } catch (errLogs) {
+    console.warn("[questsTracker] Error en getLogs seguro:", errLogs);
   }
 
   return { hasSales: false, count: 0 };

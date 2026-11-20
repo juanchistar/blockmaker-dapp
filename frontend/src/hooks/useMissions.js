@@ -587,6 +587,46 @@ export function useMissions({
     }
   }, [creatorModels, missions, completeMission]);
 
+  // 5.b Auto-verificación de Primera Venta On-Chain (Misión 9)
+  useEffect(() => {
+    const activeWallet = targetWallet || connectedAccount;
+    if (!activeWallet || !IS_CONTRACT_DEPLOYED) return;
+
+    const mission9 = missions.find((m) => m.id === 9);
+    if (!mission9 || mission9.isCompleted) return;
+
+    let isMounted = true;
+    checkCreatorOnChainSales(
+      publicClient,
+      contractAddress,
+      activeWallet,
+      creatorModels
+    )
+      .then((res) => {
+        if (isMounted && res?.hasSales) {
+          completeMission(
+            9,
+            "¡Primera venta on-chain verificada en Soneium Minato! +500 pts"
+          );
+        }
+      })
+      .catch((err) => {
+        console.warn("[useMissions] Auto-verificación de venta omitida:", err);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [
+    targetWallet,
+    connectedAccount,
+    contractAddress,
+    creatorModels,
+    missions,
+    completeMission,
+    publicClient,
+  ]);
+
   // 6. Enriquecer las misiones con su progreso dinámico (1/3, 2/3, 3/3, etc.)
   const enrichedMissions = useMemo(() => {
     return missions.map((m) => {
@@ -789,10 +829,11 @@ export function useMissions({
           );
 
           try {
+            const activeWallet = targetWallet || connectedAccount;
             const salesResult = await checkCreatorOnChainSales(
               publicClient,
               contractAddress,
-              connectedAccount,
+              activeWallet,
               creatorModels
             );
 
