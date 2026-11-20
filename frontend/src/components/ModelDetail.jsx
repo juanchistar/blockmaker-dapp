@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAccount, usePublicClient, useChainId } from "wagmi";
@@ -22,7 +22,7 @@ import {
   BookmarkCheck,
   Layers,
 } from "lucide-react";
-import ModelViewer from "./ModelViewer";
+import ModelViewer, { preload3DGeometry } from "./ModelViewer";
 import {
   CONTRACT_ADDRESS,
   DESIGN_REGISTRY_ABI,
@@ -45,6 +45,9 @@ import {
   isModelSaved,
   toggleSaveModel,
 } from "../services/interactionsService";
+
+// Caché global en memoria de URLs de imágenes validadas exitosamente en la sesión
+const globalLoadedPhotosCache = new Set();
 
 function formatFileSize(design) {
   if (!design) return null;
@@ -87,6 +90,7 @@ export default function ModelDetail({
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [photoStageMap, setPhotoStageMap] = useState({}); // { [idx]: 0 (primary) | 1 (secondary ipfs.io) | 2 (failed) }
   const [photoLoadedMap, setPhotoLoadedMap] = useState({});
+  const imgRef = useRef(null);
   const [licenseAmount, setLicenseAmount] = useState(1);
   const [fetchedModel, setFetchedModel] = useState(null);
   const [isLoadingChain, setIsLoadingChain] = useState(false);
@@ -158,6 +162,7 @@ export default function ModelDetail({
   useEffect(() => {
     setActivePhotoIdx(0);
     setPhotoStageMap({});
+    // Mantener las fotos que ya fueron validadas previamente sin forzarlas a false
     setPhotoLoadedMap({});
     const hasAnyPhotos =
       (Array.isArray(model?.photos) && model.photos.length > 0) ||
@@ -166,6 +171,23 @@ export default function ModelDetail({
       Boolean(model?.image);
     setViewMode(hasAnyPhotos ? "photos" : "3d");
   }, [id, model]);
+
+  // Precargar en segundo plano / idle la geometría 3D para que al abrir la pestaña 3D aparezca de inmediato
+  useEffect(() => {
+    if (!model) return;
+    const modelUrlTarget =
+      resolveIpfsUrl(model.modelCid || model.modelUrl) || model.modelUrl;
+
+    const timer = setTimeout(() => {
+      preload3DGeometry({
+        modelFile: model.modelFile,
+        modelUrl: modelUrlTarget,
+        presetFallback: model.presetFallback || "torusKnot",
+      });
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [model]);
 
   const isModerated =
     isTokenHidden(id) || (model && isTokenHidden(model.tokenId ?? model.id));
@@ -413,6 +435,36 @@ export default function ModelDetail({
     }
   };
 
+  // Verificación reactiva de caché y carrera rápida entre gateways de IPFS
+  useEffect(() => {
+    if (!activeDisplayUrl) return;
+
+    // 1. Si la URL ya se cargó en la sesión, marcar de inmediato (0 ms de spinner)
+    if (globalLoadedPhotosCache.has(activeDisplayUrl)) {
+      setPhotoLoadedMap((prev) => ({ ...prev, [safeActiveIdx]: true }));
+      return;
+    }
+
+    // 2. Si el elemento img ya completó la carga por caché del navegador
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      globalLoadedPhotosCache.add(activeDisplayUrl);
+      setPhotoLoadedMap((prev) => ({ ...prev, [safeActiveIdx]: true }));
+      return;
+    }
+
+    // 3. Carrera rápida: Timeout de 2.2 segundos para alternar al siguiente gateway si el actual no responde
+    const timer = setTimeout(() => {
+      setPhotoLoadedMap((loadedMap) => {
+        if (!loadedMap[safeActiveIdx]) {
+          handlePhotoError(safeActiveIdx, activePhotoEntry);
+        }
+        return loadedMap;
+      });
+    }, 2200);
+
+    return () => clearTimeout(timer);
+  }, [activeDisplayUrl, safeActiveIdx, activePhotoEntry]);
+
   const fileSizeBadge = formatFileSize(model);
 
   const unitPrice = parseFloat(model.priceEth) || 0;
@@ -514,16 +566,18 @@ export default function ModelDetail({
                       </div>
                     )}
                     <img
-                      key={`${safeActiveIdx}-${activeStage}-${activeDisplayUrl}`}
+                      ref={imgRef}
+                      key={`${safeActiveIdx}-${activeDisplayUrl}`}
                       src={activeDisplayUrl}
                       alt={model.title}
                       loading="lazy"
-                      onLoad={() =>
+                      onLoad={() => {
+                        globalLoadedPhotosCache.add(activeDisplayUrl);
                         setPhotoLoadedMap((prev) => ({
                           ...prev,
                           [safeActiveIdx]: true,
-                        }))
-                      }
+                        }));
+                      }}
                       onError={() =>
                         handlePhotoError(safeActiveIdx, activePhotoEntry)
                       }

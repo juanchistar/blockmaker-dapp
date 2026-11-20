@@ -2,6 +2,19 @@ import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { unzipSync, strFromU8 } from "three/examples/jsm/libs/fflate.module.js";
 
+// Caché en memoria para geometrías ya parseadas por huella de ArrayBuffer
+const arrayBufferGeometryCache = new Map();
+
+function getArrayBufferFingerprint(buffer, hint = "") {
+  if (!buffer) return hint;
+  const len = buffer.byteLength || 0;
+  if (len === 0) return hint;
+  const view = new Uint8Array(buffer);
+  const head = view.subarray(0, Math.min(24, len)).join(",");
+  const tail = view.subarray(Math.max(0, len - 24), len).join(",");
+  return `${hint}_${len}_${head}_${tail}`;
+}
+
 /**
  * Normaliza, centra y escala cualquier BufferGeometry para que encaje perfectamente en el visor 3D.
  * También corrige la orientación Z-up (típica de STL/3MF de impresión 3D) a Y-up de Three.js.
@@ -157,6 +170,11 @@ export function parse3MFArrayBuffer(arrayBuffer) {
  * o un archivo .STL (binario o ASCII) y devuelve un THREE.BufferGeometry normalizado.
  */
 export function parse3DArrayBuffer(arrayBuffer, fileNameHint = "") {
+  const fp = getArrayBufferFingerprint(arrayBuffer, fileNameHint);
+  if (arrayBufferGeometryCache.has(fp)) {
+    return arrayBufferGeometryCache.get(fp);
+  }
+
   const bytes = new Uint8Array(arrayBuffer);
   const isZip3MF =
     (bytes.length >= 4 &&
@@ -166,11 +184,17 @@ export function parse3DArrayBuffer(arrayBuffer, fileNameHint = "") {
       bytes[3] === 0x04) ||
     fileNameHint.toLowerCase().endsWith(".3mf");
 
+  let parsed;
   if (isZip3MF) {
-    return parse3MFArrayBuffer(arrayBuffer);
+    parsed = parse3MFArrayBuffer(arrayBuffer);
+  } else {
+    const stlLoader = new STLLoader();
+    const rawGeometry = stlLoader.parse(arrayBuffer);
+    parsed = normalizeGeometry(rawGeometry);
   }
 
-  const stlLoader = new STLLoader();
-  const rawGeometry = stlLoader.parse(arrayBuffer);
-  return normalizeGeometry(rawGeometry);
+  if (parsed) {
+    arrayBufferGeometryCache.set(fp, parsed);
+  }
+  return parsed;
 }

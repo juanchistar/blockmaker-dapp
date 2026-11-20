@@ -11,6 +11,18 @@ import { parse3DArrayBuffer } from "../utils/modelParser";
 const geometryResourceCache = new Map();
 const parsedGeometryMemoryCache = new Map();
 
+/**
+ * Función utilitaria exportada para precargar en idle o segundo plano geometrías 3D pesadas
+ */
+export function preload3DGeometry({ modelFile, modelUrl, presetFallback }) {
+  if (typeof window === "undefined") return;
+  try {
+    getGeometryResource({ modelFile, modelUrl, presetFallback });
+  } catch (err) {
+    console.warn("[preload3DGeometry] Error en precarga:", err);
+  }
+}
+
 function createSuspenseResource(promise) {
   let status = "pending";
   let result;
@@ -367,7 +379,7 @@ export default function ModelViewer({
           ref={controlsRef}
           makeDefault
           enableDamping
-          dampingFactor={0.05}
+          dampingFactor={0.08}
           autoRotate={rotate}
           autoRotateSpeed={1.5}
           minDistance={1.5}
