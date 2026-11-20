@@ -21,6 +21,7 @@ import {
 import toast from "react-hot-toast";
 import ModelCard from "./ModelCard";
 import Missions from "./Missions";
+import ErrorBoundary from "./ErrorBoundary";
 import { isTokenHidden } from "../utils/moderation";
 
 /**
@@ -143,13 +144,6 @@ export default function CreatorProfile({
     return connectedAccount.toLowerCase() === String(address || "").toLowerCase();
   }, [connectedAccount, address]);
 
-  // 3. Limpieza de Efectos: resetear estado de avatar en memoria al desconectar la wallet
-  useEffect(() => {
-    if (!walletAddress || !isConnected) {
-      setAvatar(null);
-    }
-  }, [walletAddress, isConnected]);
-
   // 1. Input Oculto de Archivos y Estado de Avatar Persistente por Wallet
   const fileInputRef = useRef(null);
   const [avatar, setAvatar] = useState(() => {
@@ -161,6 +155,13 @@ export default function CreatorProfile({
       return null;
     }
   });
+
+  // 3. Limpieza de Efectos: resetear estado de avatar en memoria al desconectar la wallet
+  useEffect(() => {
+    if (!walletAddress || !isConnected) {
+      setAvatar(null);
+    }
+  }, [walletAddress, isConnected]);
 
   // Sincronizar avatar si la wallet del perfil cambia en la navegación
   useEffect(() => {
@@ -452,11 +453,13 @@ export default function CreatorProfile({
       </div>
 
       {/* 2. PANEL DE PUNTUACIÓN Y MISIONES DE TESTNET ('Active Tasks & Quests') */}
-      <Missions
-        creatorModels={creatorModels}
-        allModels={models}
-        walletAddress={address}
-      />
+      <ErrorBoundary>
+        <Missions
+          creatorModels={creatorModels}
+          allModels={models}
+          walletAddress={address}
+        />
+      </ErrorBoundary>
 
       {/* Encabezado de la Colección del Creador */}
       <div className="flex items-center justify-between">

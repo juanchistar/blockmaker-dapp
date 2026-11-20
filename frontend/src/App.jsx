@@ -11,6 +11,7 @@ import Layout from "./components/Layout";
 import MarketplaceView from "./components/MarketplaceView";
 import MintingView from "./components/MintingView";
 import LeaderboardView from "./components/LeaderboardView";
+import ErrorBoundary from "./components/ErrorBoundary";
 import {
   getSavedContractAddress,
   saveContractAddress,
@@ -180,29 +181,31 @@ export default function App() {
       deployStatus={deployStatus}
       deployError={deployError}
     >
-      {activeTab === "minting" && !isSpecialRoute ? (
-        <MintingView
-          contractAddress={contractAddress}
-          onDesignMinted={handleDesignMinted}
-        />
-      ) : activeTab === "leaderboard" && !isSpecialRoute ? (
-        <LeaderboardView />
-      ) : (
-        <MarketplaceView
-          contractAddress={contractAddress}
-          localMintedDesigns={localMintedDesigns}
-          onlyOwned={activeTab === "purchases" && !isSpecialRoute}
-          showHero={activeTab === "home" && !isSpecialRoute}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          selectedCategory={selectedCategory}
-          onSelectCategory={setSelectedCategory}
-          selectedCreator={selectedCreator}
-          onSelectCreator={handleSelectCreator}
-          onBackFromCreator={handleBackFromCreator}
-          onSwitchToMint={() => handleSelectTab("minting")}
-        />
-      )}
+      <ErrorBoundary>
+        {activeTab === "minting" && !isSpecialRoute ? (
+          <MintingView
+            contractAddress={contractAddress}
+            onDesignMinted={handleDesignMinted}
+          />
+        ) : activeTab === "leaderboard" && !isSpecialRoute ? (
+          <LeaderboardView />
+        ) : (
+          <MarketplaceView
+            contractAddress={contractAddress}
+            localMintedDesigns={localMintedDesigns}
+            onlyOwned={activeTab === "purchases" && !isSpecialRoute}
+            showHero={activeTab === "home" && !isSpecialRoute}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            selectedCategory={selectedCategory}
+            onSelectCategory={setSelectedCategory}
+            selectedCreator={selectedCreator}
+            onSelectCreator={handleSelectCreator}
+            onBackFromCreator={handleBackFromCreator}
+            onSwitchToMint={() => handleSelectTab("minting")}
+          />
+        )}
+      </ErrorBoundary>
     </Layout>
   );
 }

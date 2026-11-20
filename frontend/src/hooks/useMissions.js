@@ -441,6 +441,64 @@ export function useMissions({
     [creatorModels, serverData]
   );
 
+  // Helper interno para marcar una misión como completada (definido antes de los useEffect que lo consumen)
+  const completeMission = useCallback(
+    (id, customToast = null, options = {}) => {
+      const activeWallet = targetWallet || connectedAccount;
+      setMissions((prev) => {
+        const target = prev.find((m) => m.id === id);
+        if (!target || target.isCompleted) return prev;
+
+        const updated = prev.map((m) =>
+          m.id === id ? { ...m, isCompleted: true, status: "Completada" } : m
+        );
+
+        try {
+          const key = getQuestsStorageKey(activeWallet);
+          localStorage.setItem(key, JSON.stringify(updated));
+        } catch (err) {
+          console.error("Error al persistir misión completada:", err);
+        }
+
+        // Si es diaria, sincronizar con type: "daily_quest" para acumular puntos diariamente
+        if (activeWallet && options?.isDaily) {
+          syncLeaderboardActivity({
+            walletAddress: activeWallet,
+            type: "daily_quest",
+            questId: id,
+            points: target.points,
+            isDaily: true,
+            completedQuestIds: updated.filter((m) => m.isCompleted).map((m) => String(m.id)),
+            mintsCount: Math.max(creatorModels?.length || 0, serverData?.mintsCount || 0),
+            purchasesCount: serverData?.purchasesCount || 0,
+          }).then((res) => {
+            if (res?.updatedPoints) {
+              setServerData((prev) => ({
+                ...(prev || {}),
+                points: res.updatedPoints,
+              }));
+            }
+          });
+        } else if (activeWallet) {
+          // Sincronizar estado completo de quests en Supabase de forma agrupada
+          syncQuestsBatchWithSupabase(activeWallet, updated);
+        }
+
+        if (customToast) {
+          toast.success(customToast, { icon: "🎉" });
+        } else {
+          toast.success(
+            `¡Misión "${target.title}" completada! +${target.points} pts`,
+            { icon: "🎉" }
+          );
+        }
+
+        return updated;
+      });
+    },
+    [targetWallet, connectedAccount, syncQuestsBatchWithSupabase, creatorModels, serverData]
+  );
+
   // 2. Al cambiar la wallet conectada o el objetivo, recargar el progreso específico de esa wallet
   useEffect(() => {
     const activeWallet = targetWallet || connectedAccount;
@@ -508,64 +566,6 @@ export function useMissions({
       console.error("Error al guardar quests en localStorage:", e);
     }
   }, [missions, targetWallet, connectedAccount]);
-
-  // Helper interno para marcar una misión como completada
-  const completeMission = useCallback(
-    (id, customToast = null, options = {}) => {
-      const activeWallet = targetWallet || connectedAccount;
-      setMissions((prev) => {
-        const target = prev.find((m) => m.id === id);
-        if (!target || target.isCompleted) return prev;
-
-        const updated = prev.map((m) =>
-          m.id === id ? { ...m, isCompleted: true, status: "Completada" } : m
-        );
-
-        try {
-          const key = getQuestsStorageKey(activeWallet);
-          localStorage.setItem(key, JSON.stringify(updated));
-        } catch (err) {
-          console.error("Error al persistir misión completada:", err);
-        }
-
-        // Si es diaria, sincronizar con type: "daily_quest" para acumular puntos diariamente
-        if (activeWallet && options?.isDaily) {
-          syncLeaderboardActivity({
-            walletAddress: activeWallet,
-            type: "daily_quest",
-            questId: id,
-            points: target.points,
-            isDaily: true,
-            completedQuestIds: updated.filter((m) => m.isCompleted).map((m) => String(m.id)),
-            mintsCount: Math.max(creatorModels?.length || 0, serverData?.mintsCount || 0),
-            purchasesCount: serverData?.purchasesCount || 0,
-          }).then((res) => {
-            if (res?.updatedPoints) {
-              setServerData((prev) => ({
-                ...(prev || {}),
-                points: res.updatedPoints,
-              }));
-            }
-          });
-        } else if (activeWallet) {
-          // Sincronizar estado completo de quests en Supabase de forma agrupada
-          syncQuestsBatchWithSupabase(activeWallet, updated);
-        }
-
-        if (customToast) {
-          toast.success(customToast, { icon: "🎉" });
-        } else {
-          toast.success(
-            `¡Misión "${target.title}" completada! +${target.points} pts`,
-            { icon: "🎉" }
-          );
-        }
-
-        return updated;
-      });
-    },
-    [targetWallet, connectedAccount, syncQuestsBatchWithSupabase, creatorModels, serverData]
-  );
 
   // 5. Auto-verificación de Minteo: Si creatorModels.length > 0, completa la misión id: 3
   useEffect(() => {

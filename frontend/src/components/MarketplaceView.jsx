@@ -34,6 +34,7 @@ import ModelCard from "./ModelCard";
 import CreatorProfile from "./CreatorProfile";
 import ModelDetail from "./ModelDetail";
 import Hero3DBackground from "./Hero3DBackground";
+import ErrorBoundary from "./ErrorBoundary";
 import {
   CONTRACT_ADDRESS,
   DESIGN_REGISTRY_ABI,
@@ -570,39 +571,24 @@ export default function MarketplaceView({
         <Route
           path="/model/:id"
           element={
-            <ModelDetail
-              models={models}
-              contractAddress={contractAddress}
-              isBuying={isBuying}
-              buyingTokenId={buyingTokenId}
-              isDownloadingId={isDownloadingId}
-              onBuy={handleBuyLicense}
-              onDownload={handleDownloadFile}
-            />
+            <ErrorBoundary>
+              <ModelDetail
+                models={models}
+                contractAddress={contractAddress}
+                isBuying={isBuying}
+                buyingTokenId={buyingTokenId}
+                isDownloadingId={isDownloadingId}
+                onBuy={handleBuyLicense}
+                onDownload={handleDownloadFile}
+              />
+            </ErrorBoundary>
           }
         />
         <Route
           path="/creator/:address"
           element={
-            <CreatorProfile
-              models={models}
-              isBuying={isBuying}
-              buyingTokenId={buyingTokenId}
-              isDownloadingId={isDownloadingId}
-              onBack={onBackFromCreator}
-              onBuy={handleBuyLicense}
-              onDownload={handleDownloadFile}
-              onSelectCreator={onSelectCreator}
-              onSwitchToMint={onSwitchToMint}
-            />
-          }
-        />
-        <Route
-          path="*"
-          element={
-            selectedCreator ? (
+            <ErrorBoundary>
               <CreatorProfile
-                creatorAddress={selectedCreator}
                 models={models}
                 isBuying={isBuying}
                 buyingTokenId={buyingTokenId}
@@ -613,6 +599,27 @@ export default function MarketplaceView({
                 onSelectCreator={onSelectCreator}
                 onSwitchToMint={onSwitchToMint}
               />
+            </ErrorBoundary>
+          }
+        />
+        <Route
+          path="*"
+          element={
+            selectedCreator ? (
+              <ErrorBoundary>
+                <CreatorProfile
+                  creatorAddress={selectedCreator}
+                  models={models}
+                  isBuying={isBuying}
+                  buyingTokenId={buyingTokenId}
+                  isDownloadingId={isDownloadingId}
+                  onBack={onBackFromCreator}
+                  onBuy={handleBuyLicense}
+                  onDownload={handleDownloadFile}
+                  onSelectCreator={onSelectCreator}
+                  onSwitchToMint={onSwitchToMint}
+                />
+              </ErrorBoundary>
             ) : (
               <>
       {/* Barra Superior de la Vista con Botón "Subir Modelo 3D" en la esquina superior derecha */}
