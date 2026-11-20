@@ -71,6 +71,16 @@ export const INITIAL_MISSIONS = [
     status: "Pendiente",
   },
   {
+    id: 15,
+    categoryKey: "profile.missions.categories.onboarding",
+    titleKey: "profile.missions.onboarding.startale",
+    category: "Onboarding",
+    title: "Explorar Startale Labs",
+    points: 50,
+    isCompleted: false,
+    status: "Pendiente",
+  },
+  {
     id: 13,
     categoryKey: "profile.missions.categories.onboarding",
     titleKey: "profile.missions.onboarding.creator_profile",
@@ -710,12 +720,18 @@ export function useMissions({
 
         case 2: {
           // 'Visitar el Faucet'
+          setVerifyingMissionId(2);
           toast("Verificando visita al Faucet en Soneium Minato... (5s)", {
             icon: "⏳",
           });
-          window.open("https://soneium.org/en/faucet/", "_blank");
+          window.open(
+            "https://www.alchemy.com/faucets/soneium-minato",
+            "_blank",
+            "noopener,noreferrer"
+          );
           setTimeout(() => {
             completeMission(2, "¡Visita al Faucet completada! +50 pts");
+            setVerifyingMissionId(null);
           }, 5000);
           break;
         }
@@ -872,12 +888,28 @@ export function useMissions({
 
         case 12: {
           // 'Explorar el Portal de Soneium'
+          setVerifyingMissionId(12);
           toast("Abriendo el Portal Oficial de Soneium... (5s)", {
             icon: "🌐",
           });
-          window.open("https://soneium.org/", "_blank");
+          window.open("https://soneium.org/", "_blank", "noopener,noreferrer");
           setTimeout(() => {
             completeMission(12, "¡Portal de Soneium explorado! +50 pts");
+            setVerifyingMissionId(null);
+          }, 5000);
+          break;
+        }
+
+        case 15: {
+          // 'Explorar Startale Labs'
+          setVerifyingMissionId(15);
+          toast("Abriendo el sitio oficial de Startale Labs... (5s)", {
+            icon: "🌐",
+          });
+          window.open("https://startale.com/en", "_blank", "noopener,noreferrer");
+          setTimeout(() => {
+            completeMission(15, "¡Misión de Startale completada! +50 pts");
+            setVerifyingMissionId(null);
           }, 5000);
           break;
         }

@@ -302,6 +302,7 @@ const resources = {
             12: "Explorar el Portal de Soneium",
             13: "Completar tu Perfil de Creador",
             14: "Agregar 5 modelos a Favoritos",
+            15: "Explorar Startale Labs",
           },
           status: {
             completed: "Completada",
@@ -320,6 +321,7 @@ const resources = {
             connect_wallet: "Conectar Wallet",
             faucet: "Visitar el Faucet de Minato",
             soneium_portal: "Explorar el Portal de Soneium",
+            startale: "Explorar Startale Labs",
             creator_profile: "Completar tu Perfil de Creador",
           },
           interaction_3d: {
@@ -722,6 +724,7 @@ const resources = {
             12: "Explore the Soneium Portal",
             13: "Complete your Creator Profile",
             14: "Add 5 models to your Favorites",
+            15: "Explore Startale Labs",
           },
           status: {
             completed: "Completed",
@@ -740,6 +743,7 @@ const resources = {
             connect_wallet: "Connect Wallet",
             faucet: "Visit the Minato Faucet",
             soneium_portal: "Explore the Soneium Portal",
+            startale: "Explore Startale Labs",
             creator_profile: "Complete your Creator Profile",
           },
           interaction_3d: {
