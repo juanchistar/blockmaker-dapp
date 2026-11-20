@@ -30,7 +30,7 @@ function AnimatedShapes() {
   });
 
   return (
-    <group ref={mainGroupRef} position={[2.2, 0, 0]}>
+    <group ref={mainGroupRef} position={[-2.8, 0, -1]}>
       {/* 1. Icosaedro Principal con bordes iluminados índigo/violeta */}
       <Float speed={1.6} rotationIntensity={0.5} floatIntensity={0.8}>
         <mesh ref={icoRef} position={[0.4, 0.1, 0]}>

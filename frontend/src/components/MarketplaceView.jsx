@@ -34,6 +34,7 @@ import ModelCard from "./ModelCard";
 import CreatorProfile from "./CreatorProfile";
 import ModelDetail from "./ModelDetail";
 import Hero3DBackground from "./Hero3DBackground";
+import SoneiumLogoBanner3D from "./SoneiumLogoBanner3D";
 import ErrorBoundary from "./ErrorBoundary";
 import {
   CONTRACT_ADDRESS,
@@ -705,17 +706,24 @@ export default function MarketplaceView({
             )}
           </div>
 
-          <div className="relative z-10 max-w-2xl space-y-3 pr-8">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 text-xs font-medium">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{t("market.communityBadge")}</span>
+          <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-6 md:gap-8">
+            <div className="w-full md:max-w-xl lg:max-w-2xl space-y-3 sm:space-y-4 pr-0 md:pr-4 text-left">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 text-xs font-medium">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{t("market.communityBadge")}</span>
+              </div>
+              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight">
+                {t("market.heroTitle")}
+              </h1>
+              <p className="text-sm sm:text-base text-gray-300 leading-relaxed max-w-xl">
+                {t("market.heroDesc")}
+              </p>
             </div>
-            <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
-              {t("market.heroTitle")}
-            </h1>
-            <p className="text-sm sm:text-base text-gray-300 leading-relaxed">
-              {t("market.heroDesc")}
-            </p>
+
+            {/* Logo 3D Soneium giratorio en el sector derecho */}
+            <div className="w-48 h-48 sm:w-56 sm:h-56 md:w-64 md:h-64 lg:w-72 lg:h-72 shrink-0 flex items-center justify-center">
+              <SoneiumLogoBanner3D />
+            </div>
           </div>
         </div>
       )}
