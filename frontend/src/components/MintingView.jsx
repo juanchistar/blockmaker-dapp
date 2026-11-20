@@ -41,7 +41,7 @@ import {
   validatePhotoFileSecurity,
   sanitizeTextInput,
 } from "../utils/fileSecurityValidator";
-import { createSampleStlFile } from "../utils/stlGenerator";
+import { createSampleStlFile, fetchSampleStlFile } from "../utils/stlGenerator";
 import {
   CONTRACT_ADDRESS,
   DESIGN_REGISTRY_ABI,
@@ -311,17 +311,22 @@ export default function MintingView({
     }
   };
 
-  const handleLoadSampleStl = () => {
-    const sampleFile = createSampleStlFile(
-      "octaCrystal",
-      "soneium_octa_crystal.stl"
-    );
-    handleFileChange(sampleFile);
-    setTitle("Cristal Octaédrico Soneium");
-    if (!author) setAuthor(address || "BlockMaker_Creator");
-    setDescription(
-      "Modelo 3D STL generado para validación de subida a IPFS (Pinata) y registro ERC-1155 en Soneium Minato."
-    );
+  const handleLoadSampleStl = async () => {
+    try {
+      const sampleFile = await fetchSampleStlFile(
+        "soneiumLogo",
+        "soneium_logo.stl"
+      );
+      handleFileChange(sampleFile);
+      setTitle("Logo Oficial Soneium 3D");
+      if (!author) setAuthor(address || "BlockMaker_Creator");
+      setDescription(
+        "Emblema oficial de Soneium modelado en 3D para validación de impresión y registro ERC-1155 en Soneium Minato."
+      );
+    } catch (err) {
+      console.error("[MintingView] Error al cargar STL de muestra:", err);
+      toast.error("No se pudo cargar el archivo STL de muestra.");
+    }
   };
 
   const handleUploadAndMint = async (e) => {
@@ -1335,9 +1340,9 @@ export default function MintingView({
               ) : (
                 <button
                   type="submit"
-                  disabled={isMinting || photoFiles.length === 0}
+                  disabled={isMinting || !file || photoFiles.length === 0}
                   className={`w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-semibold text-sm shadow-xl shadow-indigo-600/25 transition flex items-center justify-center gap-2.5 ${
-                    isMinting || photoFiles.length === 0
+                    isMinting || !file || photoFiles.length === 0
                       ? "opacity-50 cursor-not-allowed"
                       : ""
                   }`}
@@ -1430,7 +1435,7 @@ export default function MintingView({
             <ModelViewer
               modelFile={file}
               modelUrl={ipfsResult?.modelGatewayUrl}
-              presetFallback="torusKnot"
+              presetFallback="soneiumLogo"
               initialColor="#6366F1"
               compact={false}
               heightClass="h-[460px] sm:h-[500px]"

@@ -47,7 +47,7 @@ function createSuspenseResource(promise) {
   };
 }
 
-function getGeometryResource({ modelFile, modelUrl, presetFallback }) {
+function getGeometryResource({ modelFile, modelUrl, presetFallback = "soneiumLogo" }) {
   const cacheKey = modelFile
     ? `file:${modelFile.name}:${modelFile.size}:${modelFile.lastModified}`
     : `url:${modelUrl || presetFallback}`;
@@ -195,7 +195,7 @@ function SuspendedMesh({ resource, selectedPlateId = "all", color, wireframe }) 
 export default function ModelViewer({
   modelFile = null,
   modelUrl = "",
-  presetFallback = "torusKnot",
+  presetFallback = "soneiumLogo",
   initialColor = "#6366F1",
   autoRotate = true,
   compact = false,

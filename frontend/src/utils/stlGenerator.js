@@ -46,10 +46,14 @@ export function geometryToAsciiSTL(geometry, solidName = "BlockMakerModel") {
 const cachedBlobUrls = {};
 
 /**
- * Genera una URL blob: de un archivo .STL real para usar con STLLoader
- * @param {"torusKnot" | "octaCrystal" | "mechGear" | "icosahedron"} preset
+ * Genera una URL (o ruta estática) de un archivo .STL para usar con STLLoader
+ * @param {"soneiumLogo" | "torusKnot" | "octaCrystal" | "mechGear" | "icosahedron"} preset
  */
-export function getPresetStlUrl(preset = "torusKnot") {
+export function getPresetStlUrl(preset = "soneiumLogo") {
+  if (preset === "soneiumLogo") {
+    return "/models/soneium-logo.stl";
+  }
+
   if (cachedBlobUrls[preset]) {
     return cachedBlobUrls[preset];
   }
@@ -73,14 +77,38 @@ export function getPresetStlUrl(preset = "torusKnot") {
 }
 
 /**
- * Crea un objeto File (.stl) real en memoria para probar la subida a Pinata en 1 clic
+ * Crea un objeto File (.stl) en memoria como respaldo síncrono
  */
-export function createSampleStlFile(preset = "torusKnot", filename = "soneium_cyber_knot.stl") {
+export function createSampleStlFile(preset = "soneiumLogo", filename = "soneium_logo.stl") {
   const geometry =
     preset === "octaCrystal"
       ? new THREE.OctahedronGeometry(16, 1)
-      : new THREE.TorusKnotGeometry(10, 3, 64, 12);
+      : preset === "torusKnot"
+      ? new THREE.TorusKnotGeometry(10, 3, 64, 12)
+      : new THREE.TorusGeometry(13, 4, 24, 32);
 
-  const stlString = geometryToAsciiSTL(geometry, "BlockMakerSample");
-  return new File([stlString], filename, { type: "model/stl" });
+  const stlString = geometryToAsciiSTL(geometry, "SoneiumLogoSample");
+  return new File([stlString], filename, { type: "model/stl", lastModified: Date.now() });
+}
+
+/**
+ * Obtiene el archivo .STL real del logo de Soneium (o preset indicado) como un objeto File genuino
+ * para cargar en el dropzone de Minting y validar el flujo de subida e inspección.
+ */
+export async function fetchSampleStlFile(preset = "soneiumLogo", filename = "soneium_logo.stl") {
+  if (preset === "soneiumLogo") {
+    try {
+      const res = await fetch("/models/soneium-logo.stl");
+      if (res.ok) {
+        const blob = await res.blob();
+        return new File([blob], filename, {
+          type: "model/stl",
+          lastModified: Date.now(),
+        });
+      }
+    } catch (err) {
+      console.warn("[stlGenerator] Error al descargar /models/soneium-logo.stl, usando fallback:", err);
+    }
+  }
+  return createSampleStlFile(preset, filename);
 }
