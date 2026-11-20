@@ -191,9 +191,14 @@ export default function MintingView({
           .replace(/[-_+]/g, " ");
         setTitle(sanitizeTextInput(cleanName));
       }
+      toast.success(
+        `Modelo 3D (.${ext}) cargado: ${selectedFile.name}`,
+        { icon: "📦" }
+      );
     } catch (err) {
       console.error("Error en validación de archivo 3D:", err);
       setErrorMessage(err.message);
+      toast.error(err.message);
       setFile(null);
     }
   };
@@ -632,17 +637,9 @@ export default function MintingView({
               )}
             </div>
 
-            <div
-              role="button"
-              tabIndex={0}
+            <label
+              htmlFor="3d-model-file-input"
               id="model-dropzone"
-              onClick={() => fileInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  fileInputRef.current?.click();
-                }
-              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -660,23 +657,15 @@ export default function MintingView({
                   setIsDragging(false);
                 }
               }}
-              onDrop={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setIsDragging(false);
-                const droppedFile = e.dataTransfer?.files?.[0];
-                if (droppedFile) {
-                  handleFileChange(droppedFile);
-                }
-              }}
+              onDrop={handleDrop}
               className={`flex flex-col items-center justify-center w-full h-32 rounded-2xl border-2 border-dashed transition cursor-pointer p-4 text-center select-none ${
                 isDragging
-                  ? "border-indigo-400 bg-indigo-950/60 scale-[1.01] shadow-lg shadow-indigo-500/20"
+                  ? "border-indigo-400 bg-indigo-950/60 scale-[1.01] shadow-lg shadow-indigo-500/20 ring-2 ring-indigo-500/30"
                   : "border-slate-700 hover:border-indigo-500 bg-slate-900/60 hover:bg-slate-900/90"
               }`}
             >
               <Upload
-                className={`w-6 h-6 mb-1.5 transition ${
+                className={`w-6 h-6 mb-1.5 transition pointer-events-none ${
                   isDragging ? "text-indigo-300 scale-110" : "text-indigo-400"
                 }`}
               />
@@ -705,9 +694,8 @@ export default function MintingView({
                 ref={fileInputRef}
                 id="3d-model-file-input"
                 type="file"
-                accept=".stl,.3mf,.scad"
+                accept=".stl,.3mf,.scad,.STL,.3MF,.SCAD"
                 onClick={(e) => {
-                  e.stopPropagation(); // Evitar ciclo o doble activación
                   e.target.value = "";
                 }}
                 onChange={(e) => {
@@ -718,7 +706,7 @@ export default function MintingView({
                 }}
                 className="hidden"
               />
-            </div>
+            </label>
           </div>
 
           {/* 3. Carga de Fotos Reales del Producto Impreso (Punto 3 con soporte Drag & Drop) */}

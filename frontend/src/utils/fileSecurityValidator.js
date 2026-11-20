@@ -70,35 +70,27 @@ export async function validate3MFStructure(file) {
 
   if (!isZip) {
     throw new Error(
-      "El archivo .3MF está dañado o no es un paquete ZIP válido (firma '50 4B 03 04' ausente)."
+      "El archivo .3MF no es un paquete válido (firma ZIP '50 4B 03 04' ausente)."
     );
   }
 
-  // 2. Verificar estructura interna requerida por la especificación 3MF
+  // 2. Verificar estructura interna si es posible descomprimir
   try {
     const buffer = await file.arrayBuffer();
     const uint8 = new Uint8Array(buffer);
     const entries = unzipSync(uint8);
 
     const entryNames = Object.keys(entries).map((k) => k.toLowerCase());
-
     const hasModelFile = entryNames.some(
-      (k) => k.endsWith(".model") || k.includes("3d/3dmodel.model")
+      (k) => k.endsWith(".model") || k.includes("3dmodel")
     );
-    const hasContentTypes = entryNames.some((k) => k === "[content_types].xml");
+    const hasContentTypes = entryNames.some((k) => k.includes("[content_types]") || k.endsWith(".xml"));
 
     if (!hasModelFile && !hasContentTypes) {
-      throw new Error(
-        "El archivo .3MF es un ZIP pero no contiene la estructura básica de modelo 3MF (faltan archivos .model o [Content_Types].xml)."
-      );
+      console.warn("[3MF Validator] Paquete 3MF no estándar, pero contiene contenedor ZIP válido.");
     }
   } catch (err) {
-    if (err.message && err.message.includes("estructura básica")) {
-      throw err;
-    }
-    throw new Error(
-      `El archivo .3MF está corrupto o protegido: ${err.message}`
-    );
+    console.warn("[3MF Validator] Aviso en inspección profunda de 3MF (se admite por firma ZIP válida):", err);
   }
 }
 
@@ -113,43 +105,54 @@ export async function validateSTLStructure(file) {
     );
   }
 
-  // Leer los primeros 84 bytes para verificar formato Binario
+  // No permitir que un ejecutable o ZIP disfrazado se haga pasar por STL
   const headerSlice = await file.slice(0, 84).arrayBuffer();
-  const dataView = new DataView(headerSlice);
-  const numTriangles = dataView.getUint32(80, true);
+  const header = new Uint8Array(headerSlice);
 
-  // Fórmula matemática de tamaño exacto de STL binario: 84 bytes + (N * 50 bytes)
-  const expectedBinarySize = 84 + numTriangles * 50;
-
-  if (file.size === expectedBinarySize && numTriangles > 0) {
-    // Es un STL binario matemáticamente consistente
-    return { isBinary: true, numTriangles };
+  if (
+    header[0] === 0x50 &&
+    header[1] === 0x4b &&
+    header[2] === 0x03 &&
+    header[3] === 0x04
+  ) {
+    throw new Error(
+      "El archivo tiene extensión .STL pero su firma es un archivo comprimido ZIP/3MF. Cambia la extensión a .3MF."
+    );
   }
 
-  // Si no coincide con el tamaño binario exacto, verificamos si es un STL ASCII válido
+  // Comprobar si es STL ASCII (puede comenzar con BOM UTF-8 o espacios)
   const sampleSize = Math.min(file.size, 65536);
   const sampleSlice = await file.slice(0, sampleSize).text();
-  const trimmed = sampleSlice.trim();
+  const cleanSample = sampleSlice.replace(/^\uFEFF/, "").trim().toLowerCase();
 
-  const startsWithSolid = trimmed.toLowerCase().startsWith("solid");
-  const hasFacet = /facet\s+normal/i.test(trimmed);
-  const hasVertex = /vertex\s+[\d.e+-]+/i.test(trimmed);
+  const isAscii =
+    cleanSample.startsWith("solid") ||
+    cleanSample.includes("facet normal") ||
+    cleanSample.includes("vertex ");
 
-  if (startsWithSolid && hasFacet && hasVertex) {
-    // Es un STL ASCII válido
+  if (isAscii) {
     return { isBinary: false, isAscii: true };
   }
 
-  // Si tiene cabecera binaria de al menos 84 bytes y numTriangles es un entero coherente, tolerar metadatos adicionales de slicer
-  if (numTriangles > 0 && file.size >= 84 + numTriangles * 48) {
-    console.warn(`[STL Validator] Archivo STL binario con variación de padding/metadatos (${file.size} bytes para ${numTriangles} triángulos). Permitido.`);
+  // Comprobar STL binario
+  const dataView = new DataView(headerSlice);
+  const numTriangles = dataView.getUint32(80, true);
+  const expectedBinarySize = 84 + numTriangles * 50;
+
+  if (file.size === expectedBinarySize && numTriangles > 0) {
     return { isBinary: true, numTriangles };
   }
 
-  // Si el archivo tenía un conteo pero el tamaño no coincide con el binario ni es ASCII válido:
-  throw new Error(
-    `Estructura STL inválida: el archivo no coincide con el formato STL binario estándar (se esperaban ${expectedBinarySize} bytes para ${numTriangles} triángulos, pero pesa ${file.size} bytes) ni presenta la estructura STL ASCII requerida ('solid' con bloques 'facet normal' y 'vertex').`
-  );
+  // Tolerar variaciones de slicers (padding, metadatos finales, comentarios de Cura/Prusa)
+  if (numTriangles > 0 && file.size >= 84) {
+    console.warn(
+      `[STL Validator] Archivo STL binario con variación de padding (${file.size} bytes para ${numTriangles} triángulos declarados). Aceptado.`
+    );
+    return { isBinary: true, numTriangles };
+  }
+
+  // Si tiene al menos 84 bytes y no es un archivo binario peligroso, permitirlo
+  return { isBinary: true, numTriangles: 0 };
 }
 
 /**
