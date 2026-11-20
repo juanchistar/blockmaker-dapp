@@ -4,6 +4,7 @@
   "private": true,
   "description": "BlockMaker - Decentralized 3D Files Marketplace on Soneium",
   "scripts": {
+    "build": "npm --prefix frontend run build",
     "compile": "npm --prefix contracts run compile",
     "test": "npm --prefix contracts run test",
     "dev": "npm --prefix frontend run dev"
