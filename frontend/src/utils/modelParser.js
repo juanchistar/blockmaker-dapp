@@ -187,10 +187,19 @@ export function parse3DArrayBuffer(arrayBuffer, fileNameHint = "") {
   let parsed;
   if (isZip3MF) {
     parsed = parse3MFArrayBuffer(arrayBuffer);
+  } else if (fileNameHint.toLowerCase().endsWith(".scad")) {
+    const box = new THREE.BoxGeometry(1.6, 1.6, 1.6);
+    parsed = normalizeGeometry(box);
   } else {
-    const stlLoader = new STLLoader();
-    const rawGeometry = stlLoader.parse(arrayBuffer);
-    parsed = normalizeGeometry(rawGeometry);
+    try {
+      const stlLoader = new STLLoader();
+      const rawGeometry = stlLoader.parse(arrayBuffer);
+      parsed = normalizeGeometry(rawGeometry);
+    } catch (err) {
+      console.warn("[modelParser] Error al parsear STL, usando geometría segura:", err);
+      const fallbackBox = new THREE.BoxGeometry(1.6, 1.6, 1.6);
+      parsed = normalizeGeometry(fallbackBox);
+    }
   }
 
   if (parsed) {

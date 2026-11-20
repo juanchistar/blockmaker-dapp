@@ -239,8 +239,8 @@ export function validate3DFile(file) {
   }
   const parts = file.name.split(".");
   const ext = parts.length > 1 ? parts.pop().toLowerCase() : "";
-  if (!["stl", "3mf"].includes(ext)) {
-    throw new Error(`Formato no soportado (.${ext}). Usa archivos .STL o .3MF.`);
+  if (!["stl", "3mf", "scad"].includes(ext)) {
+    throw new Error(`Formato no soportado (.${ext}). Usa archivos .STL, .3MF o .SCAD.`);
   }
   return ext.toUpperCase();
 }

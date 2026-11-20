@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import imageCompression from "browser-image-compression";
@@ -73,6 +73,7 @@ export default function MintingView({
   const [file, setFile] = useState(null);
   const [fileFormat, setFileFormat] = useState("STL");
   const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef(null);
 
   // Estado para fotos reales del producto impreso
   const [photoFiles, setPhotoFiles] = useState([]);
@@ -183,10 +184,13 @@ export default function MintingView({
       setFileFormat(ext);
       setPreviewTab("3d");
 
-      const cleanName = selectedFile.name
-        .replace(/\.[^/.]+$/, "")
-        .replace(/[-_+]/g, " ");
-      setTitle((prev) => (prev && prev.trim().length > 0 ? prev : sanitizeTextInput(cleanName)));
+      // Solo autocompletar el título si el usuario aún no ingresó un nombre en DESIGN TITLE
+      if (!title || title.trim().length === 0) {
+        const cleanName = selectedFile.name
+          .replace(/\.[^/.]+$/, "")
+          .replace(/[-_+]/g, " ");
+        setTitle(sanitizeTextInput(cleanName));
+      }
     } catch (err) {
       console.error("Error en validación de archivo 3D:", err);
       setErrorMessage(err.message);
@@ -614,11 +618,37 @@ export default function MintingView({
 
           {/* 2. Dropzone de Archivo 3D con soporte Click + Drag & Drop (Punto 2) */}
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-              {t("upload.title")}
-            </label>
-            <label
+            <div className="flex items-center justify-between mb-2">
+              <label
+                htmlFor="3d-model-file-input"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-300 cursor-pointer"
+              >
+                {t("upload.title")}
+              </label>
+              {file && (
+                <span className="text-[11px] font-medium text-emerald-400">
+                  .{fileFormat} · {(file.size / 1024).toFixed(1)} KB
+                </span>
+              )}
+            </div>
+
+            <div
+              role="button"
+              tabIndex={0}
+              id="model-dropzone"
+              onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
               onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(true);
+              }}
+              onDragEnter={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 setIsDragging(true);
@@ -626,18 +656,32 @@ export default function MintingView({
               onDragLeave={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                setIsDragging(false);
+                if (!e.currentTarget.contains(e.relatedTarget)) {
+                  setIsDragging(false);
+                }
               }}
-              onDrop={handleDrop}
-              className={`flex flex-col items-center justify-center w-full h-32 rounded-2xl border-2 border-dashed transition cursor-pointer p-4 text-center ${
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(false);
+                const droppedFile = e.dataTransfer?.files?.[0];
+                if (droppedFile) {
+                  handleFileChange(droppedFile);
+                }
+              }}
+              className={`flex flex-col items-center justify-center w-full h-32 rounded-2xl border-2 border-dashed transition cursor-pointer p-4 text-center select-none ${
                 isDragging
-                  ? "border-indigo-400 bg-indigo-950/40"
+                  ? "border-indigo-400 bg-indigo-950/60 scale-[1.01] shadow-lg shadow-indigo-500/20"
                   : "border-slate-700 hover:border-indigo-500 bg-slate-900/60 hover:bg-slate-900/90"
               }`}
             >
-              <Upload className="w-6 h-6 text-indigo-400 mb-1.5" />
+              <Upload
+                className={`w-6 h-6 mb-1.5 transition ${
+                  isDragging ? "text-indigo-300 scale-110" : "text-indigo-400"
+                }`}
+              />
               {file ? (
-                <div className="space-y-0.5">
+                <div className="space-y-0.5 pointer-events-none">
                   <p className="text-sm font-semibold text-emerald-400">
                     {file.name}
                   </p>
@@ -646,9 +690,11 @@ export default function MintingView({
                   </p>
                 </div>
               ) : (
-                <div className="space-y-0.5">
+                <div className="space-y-0.5 pointer-events-none">
                   <p className="text-sm font-medium text-slate-200">
-                    {t("upload.dropzone")}
+                    {isDragging
+                      ? "Soltar archivo 3D aquí (.STL, .3MF, .SCAD)"
+                      : t("upload.dropzone")}
                   </p>
                   <p className="text-xs text-slate-400">
                     {t("upload.dropzoneHint")}
@@ -656,15 +702,23 @@ export default function MintingView({
                 </div>
               )}
               <input
+                ref={fileInputRef}
+                id="3d-model-file-input"
                 type="file"
                 accept=".stl,.3mf,.scad"
                 onClick={(e) => {
+                  e.stopPropagation(); // Evitar ciclo o doble activación
                   e.target.value = "";
                 }}
-                onChange={(e) => handleFileChange(e.target.files?.[0])}
+                onChange={(e) => {
+                  const selected = e.target.files?.[0];
+                  if (selected) {
+                    handleFileChange(selected);
+                  }
+                }}
                 className="hidden"
               />
-            </label>
+            </div>
           </div>
 
           {/* 3. Carga de Fotos Reales del Producto Impreso (Punto 3 con soporte Drag & Drop) */}

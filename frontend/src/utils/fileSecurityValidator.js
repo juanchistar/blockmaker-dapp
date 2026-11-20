@@ -15,7 +15,7 @@ import { unzipSync } from "three/examples/jsm/libs/fflate.module.js";
 export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 Megabytes
 export const MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024; // 10 Megabytes por foto
 
-const ALLOWED_3D_EXTENSIONS = ["stl", "3mf"];
+const ALLOWED_3D_EXTENSIONS = ["stl", "3mf", "scad"];
 const ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp"];
 
 /**
@@ -140,6 +140,12 @@ export async function validateSTLStructure(file) {
     return { isBinary: false, isAscii: true };
   }
 
+  // Si tiene cabecera binaria de al menos 84 bytes y numTriangles es un entero coherente, tolerar metadatos adicionales de slicer
+  if (numTriangles > 0 && file.size >= 84 + numTriangles * 48) {
+    console.warn(`[STL Validator] Archivo STL binario con variación de padding/metadatos (${file.size} bytes para ${numTriangles} triángulos). Permitido.`);
+    return { isBinary: true, numTriangles };
+  }
+
   // Si el archivo tenía un conteo pero el tamaño no coincide con el binario ni es ASCII válido:
   throw new Error(
     `Estructura STL inválida: el archivo no coincide con el formato STL binario estándar (se esperaban ${expectedBinarySize} bytes para ${numTriangles} triángulos, pero pesa ${file.size} bytes) ni presenta la estructura STL ASCII requerida ('solid' con bloques 'facet normal' y 'vertex').`
@@ -149,7 +155,7 @@ export async function validateSTLStructure(file) {
 /**
  * Validación integral de seguridad y formato para archivos 3D
  * @param {File} file
- * @returns {Promise<string>} Formato validado en mayúsculas ("STL" | "3MF")
+ * @returns {Promise<string>} Formato validado en mayúsculas ("STL" | "3MF" | "SCAD")
  */
 export async function validate3DFileSecurity(file) {
   // 1. Límite de tamaño (50 MB)
@@ -161,7 +167,7 @@ export async function validate3DFileSecurity(file) {
 
   if (!ALLOWED_3D_EXTENSIONS.includes(ext)) {
     throw new Error(
-      `Formato de archivo no permitido (.${ext}). Solo se aceptan archivos 3D en formato .STL y .3MF.`
+      `Formato de archivo no permitido (.${ext}). Solo se aceptan archivos 3D en formato .STL, .3MF y .SCAD.`
     );
   }
 
@@ -169,6 +175,11 @@ export async function validate3DFileSecurity(file) {
   if (ext === "3mf") {
     await validate3MFStructure(file);
     return "3MF";
+  }
+
+  if (ext === "scad") {
+    // OpenSCAD script (archivo de texto/código paramétrico 3D)
+    return "SCAD";
   }
 
   if (ext === "stl") {
