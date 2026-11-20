@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAccount, usePublicClient, useChainId } from "wagmi";
@@ -158,11 +158,10 @@ export default function ModelDetail({
 
   const model = catalogModel || fetchedModel;
 
-  // Reiniciar estado de fotos y priorizar fotos reales al cambiar de modelo
+  // Reiniciar estado de fotos y priorizar fotos reales únicamente al cambiar de modelo (id)
   useEffect(() => {
     setActivePhotoIdx(0);
     setPhotoStageMap({});
-    // Mantener las fotos que ya fueron validadas previamente sin forzarlas a false
     setPhotoLoadedMap({});
     const hasAnyPhotos =
       (Array.isArray(model?.photos) && model.photos.length > 0) ||
@@ -170,7 +169,7 @@ export default function ModelDetail({
       (Array.isArray(model?.photoGatewayUrls) && model.photoGatewayUrls.length > 0) ||
       Boolean(model?.image);
     setViewMode(hasAnyPhotos ? "photos" : "3d");
-  }, [id, model]);
+  }, [id]);
 
   // Precargar en segundo plano / idle la geometría 3D para que al abrir la pestaña 3D aparezca de inmediato
   useEffect(() => {
@@ -187,7 +186,7 @@ export default function ModelDetail({
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [model]);
+  }, [model?.modelCid, model?.modelUrl, model?.presetFallback]);
 
   const isModerated =
     isTokenHidden(id) || (model && isTokenHidden(model.tokenId ?? model.id));
@@ -383,34 +382,43 @@ export default function ModelDetail({
   const isThisBuying = isBuying && buyingTokenId === model.tokenId;
   const isThisDownloading = isDownloadingId === model.tokenId;
 
-  // Recolectar y resolver todas las fotos reales desde IPFS (descartando blob: expirados)
-  const rawPhotoSources =
-    (Array.isArray(model.photos) && model.photos.length > 0
-      ? model.photos
-      : null) ||
-    (Array.isArray(model.photoGatewayUrls) && model.photoGatewayUrls.length > 0
-      ? model.photoGatewayUrls
-      : null) ||
-    (Array.isArray(model.photoUris) && model.photoUris.length > 0
-      ? model.photoUris
-      : null) ||
-    (Array.isArray(model.photoCids) && model.photoCids.length > 0
-      ? model.photoCids
-      : null) ||
-    (model.image ? [model.image] : []);
+  // Recolectar y resolver todas las fotos reales desde IPFS (descartando blob: expirados) con useMemo
+  const resolvedPhotos = useMemo(() => {
+    if (!model) return [];
+    const rawPhotoSources =
+      (Array.isArray(model.photos) && model.photos.length > 0
+        ? model.photos
+        : null) ||
+      (Array.isArray(model.photoGatewayUrls) && model.photoGatewayUrls.length > 0
+        ? model.photoGatewayUrls
+        : null) ||
+      (Array.isArray(model.photoUris) && model.photoUris.length > 0
+        ? model.photoUris
+        : null) ||
+      (Array.isArray(model.photoCids) && model.photoCids.length > 0
+        ? model.photoCids
+        : null) ||
+      (model.image ? [model.image] : []);
 
-  const resolvedPhotos = rawPhotoSources
-    .map((item) => {
-      const primaryUrl = resolveIpfsUrl(item);
-      const fallbacks = getFallbackIpfsGatewayUrls(item);
-      return {
-        raw: item,
-        primaryUrl,
-        fallbacks,
-        urls: [primaryUrl, ...fallbacks].filter(Boolean),
-      };
-    })
-    .filter((entry) => Boolean(entry.primaryUrl));
+    return rawPhotoSources
+      .map((item) => {
+        const primaryUrl = resolveIpfsUrl(item);
+        const fallbacks = getFallbackIpfsGatewayUrls(item);
+        return {
+          raw: item,
+          primaryUrl,
+          fallbacks,
+          urls: [primaryUrl, ...fallbacks].filter(Boolean),
+        };
+      })
+      .filter((entry) => Boolean(entry.primaryUrl));
+  }, [
+    model?.photos,
+    model?.photoGatewayUrls,
+    model?.photoUris,
+    model?.photoCids,
+    model?.image,
+  ]);
 
   const hasPhotos = resolvedPhotos.length > 0;
   const safeActiveIdx =
@@ -423,32 +431,38 @@ export default function ModelDetail({
       ? activePhotoEntry.urls[activeStage]
       : "";
 
-  const handlePhotoError = (idx, entry) => {
-    const currentStage = photoStageMap[idx] || 0;
+  const handlePhotoError = useCallback((idx, entry) => {
     const maxStages = entry?.urls?.length || 1;
-    if (currentStage < maxStages - 1) {
-      setPhotoStageMap((prev) => ({ ...prev, [idx]: currentStage + 1 }));
-      setPhotoLoadedMap((prev) => ({ ...prev, [idx]: false }));
-    } else {
-      setPhotoStageMap((prev) => ({ ...prev, [idx]: 999 }));
-      setPhotoLoadedMap((prev) => ({ ...prev, [idx]: true }));
-    }
-  };
+    setPhotoStageMap((prev) => {
+      const currentStage = prev[idx] || 0;
+      if (currentStage < maxStages - 1) {
+        return { ...prev, [idx]: currentStage + 1 };
+      }
+      return { ...prev, [idx]: 999 };
+    });
+    setPhotoLoadedMap((prev) => {
+      const currentStage = prev[idx] || 0;
+      if (currentStage < maxStages - 1) {
+        return { ...prev, [idx]: false };
+      }
+      return { ...prev, [idx]: true };
+    });
+  }, []);
 
   // Verificación reactiva de caché y carrera rápida entre gateways de IPFS
   useEffect(() => {
-    if (!activeDisplayUrl) return;
+    if (!activeDisplayUrl || isActiveLoaded) return;
 
     // 1. Si la URL ya se cargó en la sesión, marcar de inmediato (0 ms de spinner)
     if (globalLoadedPhotosCache.has(activeDisplayUrl)) {
-      setPhotoLoadedMap((prev) => ({ ...prev, [safeActiveIdx]: true }));
+      setPhotoLoadedMap((prev) => (prev[safeActiveIdx] ? prev : { ...prev, [safeActiveIdx]: true }));
       return;
     }
 
     // 2. Si el elemento img ya completó la carga por caché del navegador
     if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
       globalLoadedPhotosCache.add(activeDisplayUrl);
-      setPhotoLoadedMap((prev) => ({ ...prev, [safeActiveIdx]: true }));
+      setPhotoLoadedMap((prev) => (prev[safeActiveIdx] ? prev : { ...prev, [safeActiveIdx]: true }));
       return;
     }
 
@@ -463,7 +477,7 @@ export default function ModelDetail({
     }, 2200);
 
     return () => clearTimeout(timer);
-  }, [activeDisplayUrl, safeActiveIdx, activePhotoEntry]);
+  }, [activeDisplayUrl, safeActiveIdx, isActiveLoaded, handlePhotoError, activePhotoEntry]);
 
   const fileSizeBadge = formatFileSize(model);
 
@@ -496,13 +510,20 @@ export default function ModelDetail({
     <div className="space-y-6">
       {/* Botón superior izquierdo: Volver al Marketplace */}
       <div className="flex items-center justify-between">
-        <Link
-          to="/"
+        <button
+          type="button"
+          onClick={() => {
+            if (window.history.state && window.history.state.idx > 0) {
+              navigate(-1);
+            } else {
+              navigate("/");
+            }
+          }}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-gray-300 hover:text-white text-xs sm:text-sm font-medium transition shadow-md"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>{t("detail.backToMarket")}</span>
-        </Link>
+        </button>
 
         <span className="text-xs text-gray-500 font-mono">
           Token ID #{model.tokenId}
