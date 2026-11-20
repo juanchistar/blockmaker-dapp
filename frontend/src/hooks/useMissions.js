@@ -354,9 +354,31 @@ export function useMissions({
           // Si Supabase contiene misiones completadas no marcadas localmente, sincronizarlas
           if (Array.isArray(data.completed_quests) && data.completed_quests.length > 0) {
             const serverCompletedSet = new Set(data.completed_quests.map(String));
+            const todayIso = getDailyDateString();
+            const legacyToday = new Date().toDateString();
+            const checkinKey = getCheckinStorageKey(targetWallet);
+            const web3LoginKey = getWeb3LoginStorageKey(targetWallet);
+            let lastCheckin = null;
+            let lastWeb3Login = null;
+            try {
+              lastCheckin = localStorage.getItem(checkinKey);
+              lastWeb3Login = localStorage.getItem(web3LoginKey);
+            } catch {}
+            const isCheckinDoneToday = lastCheckin === todayIso || lastCheckin === legacyToday;
+            const isWeb3LoginDoneToday = lastWeb3Login === todayIso || lastWeb3Login === legacyToday;
+
             setMissions((prev) => {
               let hasChanges = false;
               const merged = prev.map((m) => {
+                // Misiones diarias 8 (Daily Check-in) y 11 (Daily Web3 Login):
+                // Si HOY no han sido completadas localmente, NUNCA deben sobreescribirse como completadas desde el historial de Supabase
+                if (m.id === 8 && !isCheckinDoneToday) {
+                  return { ...m, isCompleted: false, status: "Reclamar" };
+                }
+                if (m.id === 11 && !isWeb3LoginDoneToday) {
+                  return { ...m, isCompleted: false, status: "Reclamar" };
+                }
+
                 if (serverCompletedSet.has(String(m.id)) && !m.isCompleted) {
                   hasChanges = true;
                   return { ...m, isCompleted: true, status: "Completada" };
@@ -433,7 +455,7 @@ export function useMissions({
     }
   }, [targetWallet, connectedAccount, syncQuestsBatchWithSupabase, creatorModels]);
 
-  // 3. Escuchar eventos de interacción 3D y descargas en tiempo real
+  // 3. Escuchar eventos de interacción 3D, descargas y favoritos en tiempo real
   useEffect(() => {
     const activeWallet = targetWallet || connectedAccount;
     const handleInspectedEvent = () => {
@@ -444,14 +466,37 @@ export function useMissions({
       setMaxDownloadsCount(getCreatorMaxDownloads(activeWallet, creatorModels));
     };
 
+    const handleFavoritesUpdated = (e) => {
+      const totalSaved = Number(e.detail?.totalSaved || 0);
+      if (totalSaved >= 5) {
+        completeMission(14, "¡Misión de favoritos completada (5 modelos guardados)! +40 pts");
+      }
+    };
+
     window.addEventListener("blockmaker_model_inspected", handleInspectedEvent);
     window.addEventListener("blockmaker_download_recorded", handleDownloadEvent);
+    window.addEventListener("blockmaker_favorites_updated", handleFavoritesUpdated);
+
+    // Auto-verificar si ya tiene 5 modelos guardados al cargar
+    if (activeWallet) {
+      try {
+        const raw = localStorage.getItem(`blockmaker_saved_models_${activeWallet.toLowerCase()}`);
+        const savedList = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(savedList) && savedList.length >= 5) {
+          const favMission = missions.find((m) => m.id === 14);
+          if (favMission && !favMission.isCompleted) {
+            completeMission(14, "¡Misión de favoritos completada (5 modelos guardados)! +40 pts");
+          }
+        }
+      } catch {}
+    }
 
     return () => {
       window.removeEventListener("blockmaker_model_inspected", handleInspectedEvent);
       window.removeEventListener("blockmaker_download_recorded", handleDownloadEvent);
+      window.removeEventListener("blockmaker_favorites_updated", handleFavoritesUpdated);
     };
-  }, [targetWallet, connectedAccount, creatorModels]);
+  }, [targetWallet, connectedAccount, creatorModels, completeMission, missions]);
 
   // 4. Guardar automáticamente en localStorage cuando cambia el estado de missions
   useEffect(() => {

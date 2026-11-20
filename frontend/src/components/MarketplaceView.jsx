@@ -57,10 +57,12 @@ import {
   switchToSoneiumMinato,
   SONEIUM_MINATO_CHAIN_ID,
 } from "../utils/networkSwitch";
+import { isModelSaved } from "../services/interactionsService";
 
 const MARKETPLACE_CATEGORIES = [
   "Para usted",
   "Tendencia",
+  "Guardados",
   "Hogar",
   "Juguetes y juegos",
   "Herramientas",
@@ -78,6 +80,7 @@ function getStoredPurchasesKey(walletAddress) {
 const CATEGORY_KEY_MAP = {
   "Para usted": "mint.categories.forYou",
   Tendencia: "mint.categories.trending",
+  Guardados: "mint.categories.saved",
   Hogar: "mint.categories.home",
   "Juguetes y juegos": "mint.categories.toys",
   Herramientas: "mint.categories.tools",
@@ -118,6 +121,13 @@ export default function MarketplaceView({
       setLocalCategory(cat);
     }
   };
+
+  const [favTick, setFavTick] = useState(0);
+  useEffect(() => {
+    const handleFavUpdated = () => setFavTick((t) => t + 1);
+    window.addEventListener("blockmaker_favorites_updated", handleFavUpdated);
+    return () => window.removeEventListener("blockmaker_favorites_updated", handleFavUpdated);
+  }, []);
 
   const [showTechTooltip, setShowTechTooltip] = useState(false);
 
@@ -325,6 +335,9 @@ export default function MarketplaceView({
       ) {
         if (selectedCategory === "Tendencia") {
           if (!model.trending && (model.totalMinted || 0) < 5) return false;
+        } else if (selectedCategory === "Guardados") {
+          const isSaved = isModelSaved(model.tokenId ?? model.id, address);
+          if (!isSaved) return false;
         } else {
           const modelCategory = (
             model.category || "Pasatiempo y DIY"
@@ -353,7 +366,7 @@ export default function MarketplaceView({
         matchesTitle || matchesDescription || matchesAuthor || matchesFormat
       );
     });
-  }, [models, onlyOwned, selectedCategory, searchQuery]);
+  }, [models, onlyOwned, selectedCategory, searchQuery, address, favTick]);
 
   const handleBuyLicense = async (design, amount = 1) => {
     setPurchaseNotice(null);

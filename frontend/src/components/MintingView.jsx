@@ -86,6 +86,9 @@ export default function MintingView({
   const [author, setAuthor] = useState("");
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
+  const [layerHeight, setLayerHeight] = useState("0.20 mm");
+  const [customLayerHeight, setCustomLayerHeight] = useState("");
+  const [infill, setInfill] = useState("20%");
   const [priceEth, setPriceEth] = useState("0.02");
   const [initialSupply, setInitialSupply] = useState("10");
   const [royaltyPercent, setRoyaltyPercent] = useState("5");
@@ -118,6 +121,9 @@ export default function MintingView({
     setTitle("");
     setDescription("");
     setCategory("");
+    setLayerHeight("0.20 mm");
+    setCustomLayerHeight("");
+    setInfill("20%");
     setPriceEth("0.02");
     setInitialSupply("10");
     setRoyaltyPercent("5");
@@ -368,6 +374,14 @@ export default function MintingView({
       const safeAuthor = sanitizeTextInput(author);
       const safeDescription = sanitizeTextInput(description);
       const safeCategory = sanitizeTextInput(category);
+      const resolvedLayerHeight =
+        layerHeight === "custom"
+          ? (customLayerHeight.trim() || "0.20 mm")
+          : layerHeight;
+      const printSettings = {
+        layerHeight: resolvedLayerHeight,
+        infill: infill || "20%",
+      };
 
       // Fase 2: Subir archivo 3D + fotos reales a Pinata, generar JSON de metadatos y subir JSON a IPFS (reutilizando CIDs ya anclados en memoria)
       const result = await uploadDesignToIPFS({
@@ -377,6 +391,7 @@ export default function MintingView({
         author: safeAuthor,
         description: safeDescription,
         category: safeCategory,
+        printSettings,
         existingUploads: pinnedProgress,
         onProgressUpdate: (progress) => {
           setPinnedProgress((prev) => ({
@@ -837,6 +852,71 @@ export default function MintingView({
               onChange={(e) => setDescription(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
             />
+          </div>
+
+          {/* 5. Perfil de Impresión / Altura de Capa y Relleno */}
+          <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3.5">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-slate-200">
+                {t("mint.printProfile")}
+              </label>
+              <span className="text-[10px] text-indigo-400 font-mono font-medium">
+                {layerHeight === "custom" ? (customLayerHeight || "0.20 mm") : layerHeight} · {infill} infill
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1.5">
+                  {t("mint.layerHeight")}
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    { label: "0.12", val: "0.12 mm", hint: "Ultra" },
+                    { label: "0.16", val: "0.16 mm", hint: "Fine" },
+                    { label: "0.20", val: "0.20 mm", hint: "Std" },
+                    { label: "0.28", val: "0.28 mm", hint: "Draft" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      onClick={() => setLayerHeight(opt.val)}
+                      className={`py-2 px-1 rounded-xl text-xs font-semibold flex flex-col items-center transition border ${
+                        layerHeight === opt.val
+                          ? "bg-indigo-600/30 border-indigo-500 text-indigo-200 shadow-sm shadow-indigo-500/20"
+                          : "bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                      }`}
+                    >
+                      <span className="font-mono text-xs font-bold">{opt.label}</span>
+                      <span className="text-[9px] opacity-75">{opt.hint}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1.5">
+                  {t("mint.infill")}
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {["15%", "20%", "40%", "100%"].map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setInfill(opt)}
+                      className={`py-2 px-1 rounded-xl text-xs font-semibold flex flex-col items-center transition border ${
+                        infill === opt
+                          ? "bg-cyan-600/30 border-cyan-500 text-cyan-200 shadow-sm shadow-cyan-500/20"
+                          : "bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                      }`}
+                    >
+                      <span className="font-mono text-xs font-bold">{opt}</span>
+                      <span className="text-[9px] opacity-75">{opt === "100%" ? "Sólido" : "Infill"}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Parámetros Económicos (ERC-1155 & ERC-2981) */}

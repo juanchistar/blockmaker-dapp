@@ -8,6 +8,9 @@ import {
   ShoppingBag,
   Download,
   RefreshCw,
+  Heart,
+  Bookmark,
+  BookmarkCheck,
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
 import {
@@ -16,6 +19,13 @@ import {
 } from "../services/pinataService";
 import { recordInspectedModel } from "../services/questsTracker";
 import { SONEIUM_MINATO_CHAIN_ID } from "../utils/networkSwitch";
+import {
+  getLikesCount,
+  hasUserLiked,
+  toggleLike,
+  isModelSaved,
+  toggleSaveModel,
+} from "../services/interactionsService";
 
 /**
  * Formatea bytes o cadena de peso de archivo (ej. "1.4 MB" o "556 KB")
@@ -70,6 +80,42 @@ export default function ModelCard({
   const creatorPath = `/creator/${encodeURIComponent(
     design.creatorAddress || design.author || ""
   )}`;
+
+  // Estados de Likes y Guardados
+  const [likesCount, setLikesCount] = useState(() => getLikesCount(modelId));
+  const [isLiked, setIsLiked] = useState(() => hasUserLiked(modelId, address));
+  const [isSaved, setIsSaved] = useState(() => isModelSaved(modelId, address));
+
+  useEffect(() => {
+    setLikesCount(getLikesCount(modelId));
+    setIsLiked(hasUserLiked(modelId, address));
+    setIsSaved(isModelSaved(modelId, address));
+
+    const handleLikeUpdated = (e) => {
+      if (String(e.detail?.modelId) === String(modelId)) {
+        setLikesCount(e.detail.count);
+        if (address && e.detail.walletAddress === address.toLowerCase()) {
+          setIsLiked(e.detail.isLiked);
+        }
+      }
+    };
+
+    const handleFavoritesUpdated = (e) => {
+      if (String(e.detail?.modelId) === String(modelId)) {
+        if (address && e.detail.walletAddress === address.toLowerCase()) {
+          setIsSaved(e.detail.isSaved);
+        }
+      }
+    };
+
+    window.addEventListener("blockmaker_like_updated", handleLikeUpdated);
+    window.addEventListener("blockmaker_favorites_updated", handleFavoritesUpdated);
+
+    return () => {
+      window.removeEventListener("blockmaker_like_updated", handleLikeUpdated);
+      window.removeEventListener("blockmaker_favorites_updated", handleFavoritesUpdated);
+    };
+  }, [modelId, address]);
 
   const rawPhotoCandidate =
     (Array.isArray(design.photos) && design.photos.length > 0 && design.photos[0]) ||
@@ -217,24 +263,73 @@ export default function ModelCard({
             </>
           )}
 
-          {/* Etiquetas de Información Técnica (Badges Superpuestos) */}
-          <div
-            className={`absolute left-2.5 z-10 flex items-center gap-1.5 flex-wrap pointer-events-none ${
-              is3DViewActive ? "bottom-2.5" : "top-2.5"
-            }`}
-          >
-            <span className="bg-black bg-opacity-60 text-white text-[11px] font-semibold px-2 py-1 rounded-md backdrop-blur-sm">
-              {design.format || "STL"}
-            </span>
-            <span className="bg-black bg-opacity-60 text-indigo-200 text-[11px] font-medium px-2 py-1 rounded-md backdrop-blur-sm">
-              {design.licenseType || "ERC-1155"}
-            </span>
-            {fileSizeLabel && (
-              <span className="bg-black bg-opacity-60 text-gray-300 text-[11px] font-mono px-2 py-1 rounded-md backdrop-blur-sm">
-                {fileSizeLabel}
+            {/* Botones Flotantes Superpuestos: Like con Contador y Guardar */}
+            <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const res = toggleLike(modelId, address);
+                  setIsLiked(res.isLiked);
+                  setLikesCount(res.count);
+                }}
+                className={`px-2 py-1 rounded-lg backdrop-blur-md transition flex items-center gap-1 text-[11px] font-semibold border ${
+                  isLiked
+                    ? "bg-rose-500/80 border-rose-400 text-white shadow-md shadow-rose-500/20"
+                    : "bg-black/60 border-black/40 text-gray-200 hover:text-white hover:bg-black/80"
+                }`}
+                title={isLiked ? t("card.liked") : t("card.like")}
+              >
+                <Heart
+                  className={`w-3 h-3 transition-transform ${
+                    isLiked ? "fill-white text-white scale-110" : "text-gray-300"
+                  }`}
+                />
+                <span className="font-mono text-[10px]">{likesCount}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const res = toggleSaveModel(modelId, address);
+                  setIsSaved(res.isSaved);
+                }}
+                className={`p-1 rounded-lg backdrop-blur-md transition flex items-center justify-center border ${
+                  isSaved
+                    ? "bg-amber-500/80 border-amber-400 text-white shadow-md shadow-amber-500/20"
+                    : "bg-black/60 border-black/40 text-gray-200 hover:text-white hover:bg-black/80"
+                }`}
+                title={isSaved ? t("card.saved") : t("card.save")}
+              >
+                {isSaved ? (
+                  <BookmarkCheck className="w-3.5 h-3.5 text-white" />
+                ) : (
+                  <Bookmark className="w-3.5 h-3.5 text-gray-300" />
+                )}
+              </button>
+            </div>
+
+            {/* Etiquetas de Información Técnica (Badges Superpuestos) */}
+            <div
+              className={`absolute left-2.5 z-10 flex items-center gap-1.5 flex-wrap pointer-events-none ${
+                is3DViewActive ? "bottom-2.5" : "top-2.5"
+              }`}
+            >
+              <span className="bg-black bg-opacity-60 text-white text-[11px] font-semibold px-2 py-1 rounded-md backdrop-blur-sm">
+                {design.format || "STL"}
               </span>
-            )}
-          </div>
+              <span className="bg-black bg-opacity-60 text-indigo-200 text-[11px] font-medium px-2 py-1 rounded-md backdrop-blur-sm">
+                {design.layerHeight || design.printSettings?.layerHeight || "0.20 mm"}
+              </span>
+              {fileSizeLabel && (
+                <span className="bg-black bg-opacity-60 text-gray-300 text-[11px] font-mono px-2 py-1 rounded-md backdrop-blur-sm">
+                  {fileSizeLabel}
+                </span>
+              )}
+            </div>
         </div>
       </div>
 

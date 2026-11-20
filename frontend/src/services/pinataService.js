@@ -491,6 +491,7 @@ export async function uploadMetadataJsonToIPFS({
       photoCids: photoCids || [],
       photoGatewayUrls: cleanPhotoGatewayUrls,
       printSettings,
+      layerHeight: printSettings?.layerHeight || "0.20 mm",
       createdAt: new Date().toISOString(),
     },
   };
@@ -810,6 +811,19 @@ export async function fetchMetadataFromIPFS(uriOrCid) {
     ? resolveIpfsUrl(resolvedModelCid)
     : resolveIpfsUrl(raw.modelGatewayUrl || raw.animation_url || "");
 
+  const printSettings =
+    raw.printSettings ||
+    raw.properties?.printSettings ||
+    (raw.properties?.layerHeight ? { layerHeight: raw.properties.layerHeight } : null) ||
+    (raw.layerHeight ? { layerHeight: raw.layerHeight } : null) ||
+    null;
+
+  const layerHeight =
+    printSettings?.layerHeight ||
+    raw.layerHeight ||
+    raw.properties?.layerHeight ||
+    "0.20 mm";
+
   return {
     ...raw,
     modelCid: resolvedModelCid,
@@ -817,5 +831,7 @@ export async function fetchMetadataFromIPFS(uriOrCid) {
     image: resolvedPhotos[0] || resolveIpfsUrl(raw.image || ""),
     photos: resolvedPhotos,
     photoGatewayUrls: resolvedPhotos,
+    printSettings,
+    layerHeight,
   };
 }

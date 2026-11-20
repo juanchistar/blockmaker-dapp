@@ -17,6 +17,10 @@ import {
   Flag,
   AlertTriangle,
   RefreshCw,
+  Heart,
+  Bookmark,
+  BookmarkCheck,
+  Layers,
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
 import {
@@ -34,6 +38,13 @@ import { recordInspectedModel } from "../services/questsTracker";
 import { isTokenHidden } from "../utils/moderation";
 import { soneiumMinato } from "../config/wagmi";
 import { SONEIUM_MINATO_CHAIN_ID } from "../utils/networkSwitch";
+import {
+  getLikesCount,
+  hasUserLiked,
+  toggleLike,
+  isModelSaved,
+  toggleSaveModel,
+} from "../services/interactionsService";
 
 function formatFileSize(design) {
   if (!design) return null;
@@ -80,6 +91,61 @@ export default function ModelDetail({
   const [fetchedModel, setFetchedModel] = useState(null);
   const [isLoadingChain, setIsLoadingChain] = useState(false);
   const [hasErc1155Balance, setHasErc1155Balance] = useState(false);
+
+  // Estados reactivos de Like y Guardados
+  const [likesCount, setLikesCount] = useState(() => getLikesCount(id));
+  const [isLiked, setIsLiked] = useState(() => hasUserLiked(id, address));
+  const [isSaved, setIsSaved] = useState(() => isModelSaved(id, address));
+
+  useEffect(() => {
+    setLikesCount(getLikesCount(id));
+    setIsLiked(hasUserLiked(id, address));
+    setIsSaved(isModelSaved(id, address));
+
+    const handleLikeUpdated = (e) => {
+      if (String(e.detail?.modelId) === String(id)) {
+        setLikesCount(e.detail.count);
+        if (address && e.detail.walletAddress === address.toLowerCase()) {
+          setIsLiked(e.detail.isLiked);
+        }
+      }
+    };
+
+    const handleFavoritesUpdated = (e) => {
+      if (String(e.detail?.modelId) === String(id)) {
+        if (address && e.detail.walletAddress === address.toLowerCase()) {
+          setIsSaved(e.detail.isSaved);
+        }
+      }
+    };
+
+    window.addEventListener("blockmaker_like_updated", handleLikeUpdated);
+    window.addEventListener("blockmaker_favorites_updated", handleFavoritesUpdated);
+
+    return () => {
+      window.removeEventListener("blockmaker_like_updated", handleLikeUpdated);
+      window.removeEventListener("blockmaker_favorites_updated", handleFavoritesUpdated);
+    };
+  }, [id, address]);
+
+  const handleToggleLike = () => {
+    const res = toggleLike(id, address);
+    setIsLiked(res.isLiked);
+    setLikesCount(res.count);
+    if (res.isLiked) {
+      toast.success(t("detail.liked", { defaultValue: "¡Te gusta este modelo!" }), { icon: "❤️" });
+    }
+  };
+
+  const handleToggleSave = () => {
+    const res = toggleSaveModel(id, address);
+    setIsSaved(res.isSaved);
+    if (res.isSaved) {
+      toast.success(t("detail.saved", { defaultValue: "¡Guardado en tus Favoritos!" }), { icon: "🔖" });
+    } else {
+      toast("Eliminado de tus favoritos", { icon: "🗑️" });
+    }
+  };
 
   // 1. Buscar primero en el catálogo global cargado
   const catalogModel = models.find(
@@ -591,10 +657,54 @@ export default function ModelDetail({
               )}
             </div>
 
-            {/* Título Grande del Modelo */}
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
-              {model.title}
-            </h1>
+            {/* Fila de Título y Acciones de Interacción (Like + Guardar) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
+                {model.title}
+              </h1>
+
+              {/* Botones de Me Gusta y Guardar */}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleToggleLike}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition border ${
+                    isLiked
+                      ? "bg-rose-500/20 border-rose-500/50 text-rose-300 shadow-sm shadow-rose-500/20"
+                      : "bg-gray-800/80 border-gray-700/80 text-gray-300 hover:text-white hover:border-gray-600"
+                  }`}
+                  title={isLiked ? t("detail.liked") : t("detail.like")}
+                >
+                  <Heart
+                    className={`w-4 h-4 transition-transform ${
+                      isLiked ? "fill-rose-500 text-rose-500 scale-110" : "text-gray-400"
+                    }`}
+                  />
+                  <span>{isLiked ? t("detail.liked") : t("detail.like")}</span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-gray-950/70 font-mono text-[11px] text-gray-200">
+                    {likesCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleSave}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition border ${
+                    isSaved
+                      ? "bg-amber-500/20 border-amber-500/50 text-amber-300 shadow-sm shadow-amber-500/20"
+                      : "bg-gray-800/80 border-gray-700/80 text-gray-300 hover:text-white hover:border-gray-600"
+                  }`}
+                  title={isSaved ? t("detail.saved") : t("detail.save")}
+                >
+                  {isSaved ? (
+                    <BookmarkCheck className="w-4 h-4 text-amber-400" />
+                  ) : (
+                    <Bookmark className="w-4 h-4 text-gray-400" />
+                  )}
+                  <span>{isSaved ? t("detail.saved") : t("detail.save")}</span>
+                </button>
+              </div>
+            </div>
 
             {/* Enlace Clickeable a la Wallet del Creador */}
             <div className="flex items-center justify-between p-3.5 rounded-xl bg-gray-950/70">
@@ -612,6 +722,32 @@ export default function ModelDetail({
               <span className="text-[11px] text-gray-400">
                 {t("detail.royalties", { percent: ((model.royaltyBps || 500) / 100).toFixed(1) })}
               </span>
+            </div>
+
+            {/* Especificaciones de Perfil de Impresión */}
+            <div className="p-4 rounded-xl bg-gray-950/70 border border-gray-800/80 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-400">
+                <Layers className="w-3.5 h-3.5" />
+                <span>{t("detail.printProfile")}</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1 text-xs">
+                <div className="bg-gray-900/90 p-2.5 rounded-lg border border-gray-800">
+                  <span className="text-[11px] text-gray-400 block">{t("detail.layerHeight")}</span>
+                  <span className="font-mono font-bold text-white text-sm">
+                    {model.layerHeight || model.printSettings?.layerHeight || "0.20 mm"}
+                  </span>
+                </div>
+                <div className="bg-gray-900/90 p-2.5 rounded-lg border border-gray-800">
+                  <span className="text-[11px] text-gray-400 block">{t("detail.infill")}</span>
+                  <span className="font-mono font-bold text-cyan-400 text-sm">
+                    {model.printSettings?.infill || "20%"}
+                  </span>
+                </div>
+                <div className="bg-gray-900/90 p-2.5 rounded-lg border border-gray-800 col-span-2 sm:col-span-1">
+                  <span className="text-[11px] text-gray-400 block">Formato 3D</span>
+                  <span className="font-mono font-bold text-amber-400 text-sm">.{model.format || "STL"}</span>
+                </div>
+              </div>
             </div>
 
             {/* Descripción Completa del Modelo traída de IPFS */}
