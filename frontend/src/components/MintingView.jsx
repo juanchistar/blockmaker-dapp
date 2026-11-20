@@ -89,6 +89,7 @@ export default function MintingView({
   const [layerHeight, setLayerHeight] = useState("0.20 mm");
   const [customLayerHeight, setCustomLayerHeight] = useState("");
   const [infill, setInfill] = useState("20%");
+  const [customInfill, setCustomInfill] = useState("");
   const [priceEth, setPriceEth] = useState("0.02");
   const [initialSupply, setInitialSupply] = useState("10");
   const [royaltyPercent, setRoyaltyPercent] = useState("5");
@@ -124,6 +125,7 @@ export default function MintingView({
     setLayerHeight("0.20 mm");
     setCustomLayerHeight("");
     setInfill("20%");
+    setCustomInfill("");
     setPriceEth("0.02");
     setInitialSupply("10");
     setRoyaltyPercent("5");
@@ -378,9 +380,13 @@ export default function MintingView({
         layerHeight === "custom"
           ? (customLayerHeight.trim() || "0.20 mm")
           : layerHeight;
+      const resolvedInfill =
+        infill === "custom"
+          ? `${Math.min(100, Math.max(0, parseInt(customInfill, 10) || 10))}%`
+          : (infill || "20%");
       const printSettings = {
         layerHeight: resolvedLayerHeight,
-        infill: infill || "20%",
+        infill: resolvedInfill,
       };
 
       // Fase 2: Subir archivo 3D + fotos reales a Pinata, generar JSON de metadatos y subir JSON a IPFS (reutilizando CIDs ya anclados en memoria)
@@ -861,20 +867,23 @@ export default function MintingView({
                 {t("mint.printProfile")}
               </label>
               <span className="text-[10px] text-indigo-400 font-mono font-medium">
-                {layerHeight === "custom" ? (customLayerHeight || "0.20 mm") : layerHeight} · {infill} infill
+                {layerHeight === "custom" ? (customLayerHeight || "0.20 mm") : layerHeight} · {infill === "custom" ? `${customInfill || "10"}%` : infill} infill
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="space-y-3.5">
+              {/* Altura de Capa (Layer Height) ordenada de menor a mayor */}
               <div>
                 <label className="block text-[11px] font-medium text-slate-400 mb-1.5">
                   {t("mint.layerHeight")}
                 </label>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                   {[
+                    { label: "0.08", val: "0.08 mm", hint: "Extra Fine" },
                     { label: "0.12", val: "0.12 mm", hint: "Ultra" },
                     { label: "0.16", val: "0.16 mm", hint: "Fine" },
                     { label: "0.20", val: "0.20 mm", hint: "Std" },
+                    { label: "0.24", val: "0.24 mm", hint: "Draft+" },
                     { label: "0.28", val: "0.28 mm", hint: "Draft" },
                   ].map((opt) => (
                     <button
@@ -894,11 +903,12 @@ export default function MintingView({
                 </div>
               </div>
 
+              {/* Relleno (Infill) con presets y opción Personalizado / Custom */}
               <div>
                 <label className="block text-[11px] font-medium text-slate-400 mb-1.5">
                   {t("mint.infill")}
                 </label>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-5 gap-1.5">
                   {["15%", "20%", "40%", "100%"].map((opt) => (
                     <button
                       key={opt}
@@ -914,7 +924,56 @@ export default function MintingView({
                       <span className="text-[9px] opacity-75">{opt === "100%" ? "Sólido" : "Infill"}</span>
                     </button>
                   ))}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInfill("custom");
+                      if (!customInfill) setCustomInfill("10");
+                    }}
+                    className={`py-2 px-1 rounded-xl text-xs font-semibold flex flex-col items-center transition border ${
+                      infill === "custom"
+                        ? "bg-cyan-600/30 border-cyan-500 text-cyan-200 shadow-sm shadow-cyan-500/20"
+                        : "bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                    }`}
+                  >
+                    <span className="font-mono text-xs font-bold">
+                      {infill === "custom" && customInfill ? `${customInfill}%` : t("mint.custom", { defaultValue: "Custom" })}
+                    </span>
+                    <span className="text-[9px] opacity-75">{t("mint.custom", { defaultValue: "Manual" })}</span>
+                  </button>
                 </div>
+
+                {/* Campo numérico cuando se selecciona Personalizado */}
+                {infill === "custom" && (
+                  <div className="mt-2.5 p-3 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-3 animate-fadeIn">
+                    <span className="text-[11px] text-slate-400">
+                      {t("mint.customInfill", { defaultValue: "Relleno exacto (0 - 100%):" })}
+                    </span>
+                    <div className="relative flex items-center w-28">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        placeholder="10"
+                        value={customInfill}
+                        onChange={(e) => {
+                          const raw = e.target.value.replace(/[^0-9]/g, "");
+                          if (raw === "") {
+                            setCustomInfill("");
+                          } else {
+                            const val = Math.min(100, Math.max(0, parseInt(raw, 10)));
+                            setCustomInfill(String(val));
+                          }
+                        }}
+                        className="w-full px-3 py-1.5 pr-7 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-mono text-center focus:outline-none focus:border-cyan-500"
+                      />
+                      <span className="absolute right-2.5 text-xs text-slate-400 font-mono font-semibold pointer-events-none">
+                        %
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

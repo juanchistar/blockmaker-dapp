@@ -685,7 +685,7 @@ export default function ModelDetail({
         {/* COLUMNA DERECHA (INFORMACIÓN + BLOQUE DE COMPRA / DESCARGA) */}
         <div className="lg:col-span-5 rounded-2xl bg-gray-900 p-6 sm:p-8 shadow-xl flex flex-col justify-between space-y-6">
           <div className="space-y-5">
-            {/* Badges con Metadatos (formato, tamaño, categoría, licencia) */}
+            {/* 1. Badges con Metadatos (formato, tamaño, categoría, licencia) */}
             <div className="flex items-center gap-2 flex-wrap">
               <span className="px-3 py-1 rounded-lg bg-indigo-500/20 text-indigo-300 text-xs font-bold">
                 .{model.format || "STL"}
@@ -711,56 +711,54 @@ export default function ModelDetail({
               )}
             </div>
 
-            {/* Fila de Título y Acciones de Interacción (Like + Guardar) */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
-                {model.title}
-              </h1>
+            {/* 2. Título del Modelo ocupando el ancho completo */}
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight w-full break-words">
+              {model.title}
+            </h1>
 
-              {/* Botones de Me Gusta y Guardar */}
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleToggleLike}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition border ${
-                    isLiked
-                      ? "bg-rose-500/20 border-rose-500/50 text-rose-300 shadow-sm shadow-rose-500/20"
-                      : "bg-gray-800/80 border-gray-700/80 text-gray-300 hover:text-white hover:border-gray-600"
+            {/* 3. Fila de Acciones de Interacción (Like + Guardar) debajo del título y arriba de Created by */}
+            <div className="flex items-center gap-2.5 pt-0.5">
+              <button
+                type="button"
+                onClick={handleToggleLike}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition border ${
+                  isLiked
+                    ? "bg-rose-500/20 border-rose-500/50 text-rose-300 shadow-sm shadow-rose-500/20"
+                    : "bg-gray-800/80 border-gray-700/80 text-gray-300 hover:text-white hover:border-gray-600"
+                }`}
+                title={isLiked ? t("detail.liked") : t("detail.like")}
+              >
+                <Heart
+                  className={`w-4 h-4 transition-transform ${
+                    isLiked ? "fill-rose-500 text-rose-500 scale-110" : "text-gray-400"
                   }`}
-                  title={isLiked ? t("detail.liked") : t("detail.like")}
-                >
-                  <Heart
-                    className={`w-4 h-4 transition-transform ${
-                      isLiked ? "fill-rose-500 text-rose-500 scale-110" : "text-gray-400"
-                    }`}
-                  />
-                  <span>{isLiked ? t("detail.liked") : t("detail.like")}</span>
-                  <span className="px-1.5 py-0.5 rounded-md bg-gray-950/70 font-mono text-[11px] text-gray-200">
-                    {likesCount}
-                  </span>
-                </button>
+                />
+                <span>{isLiked ? t("detail.liked") : t("detail.like")}</span>
+                <span className="px-1.5 py-0.5 rounded-md bg-gray-950/70 font-mono text-[11px] text-gray-200">
+                  {likesCount}
+                </span>
+              </button>
 
-                <button
-                  type="button"
-                  onClick={handleToggleSave}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition border ${
-                    isSaved
-                      ? "bg-amber-500/20 border-amber-500/50 text-amber-300 shadow-sm shadow-amber-500/20"
-                      : "bg-gray-800/80 border-gray-700/80 text-gray-300 hover:text-white hover:border-gray-600"
-                  }`}
-                  title={isSaved ? t("detail.saved") : t("detail.save")}
-                >
-                  {isSaved ? (
-                    <BookmarkCheck className="w-4 h-4 text-amber-400" />
-                  ) : (
-                    <Bookmark className="w-4 h-4 text-gray-400" />
-                  )}
-                  <span>{isSaved ? t("detail.saved") : t("detail.save")}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleToggleSave}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition border ${
+                  isSaved
+                    ? "bg-amber-500/20 border-amber-500/50 text-amber-300 shadow-sm shadow-amber-500/20"
+                    : "bg-gray-800/80 border-gray-700/80 text-gray-300 hover:text-white hover:border-gray-600"
+                }`}
+                title={isSaved ? t("detail.saved") : t("detail.save")}
+              >
+                {isSaved ? (
+                  <BookmarkCheck className="w-4 h-4 text-amber-400" />
+                ) : (
+                  <Bookmark className="w-4 h-4 text-gray-400" />
+                )}
+                <span>{isSaved ? t("detail.saved") : t("detail.save")}</span>
+              </button>
             </div>
 
-            {/* Enlace Clickeable a la Wallet del Creador */}
+            {/* 4. Enlace Clickeable a la Wallet del Creador y Royalties */}
             <div className="flex items-center justify-between p-3.5 rounded-xl bg-gray-950/70">
               <div className="text-xs text-gray-400">
                 <span>{t("detail.createdBy")} </span>

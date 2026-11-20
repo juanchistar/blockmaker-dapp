@@ -92,7 +92,10 @@ const resources = {
         printProfile: "Perfil de Impresión / Altura de Capa *",
         layerHeight: "Altura de capa",
         infill: "Relleno (Infill)",
+        custom: "Personalizado",
         customLayer: "Personalizada (ej. 0.18 mm)",
+        customInfill: "Relleno Personalizado (0-100%)",
+        customInfillPlaceholder: "Ej. 8%",
         description: "Descripción y Parámetros de Impresión *",
         minChars: "{{count}}/50 caracteres mín.",
         descriptionPlaceholder:
@@ -507,7 +510,10 @@ const resources = {
         printProfile: "Print Profile / Layer Height *",
         layerHeight: "Layer Height",
         infill: "Infill",
+        custom: "Custom",
         customLayer: "Custom (e.g. 0.18 mm)",
+        customInfill: "Custom Infill (0-100%)",
+        customInfillPlaceholder: "e.g. 8%",
         description: "Description & Print Settings *",
         minChars: "{{count}}/50 min. chars",
         descriptionPlaceholder:
