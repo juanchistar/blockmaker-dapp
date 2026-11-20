@@ -26,6 +26,8 @@ const resources = {
         explore: "Explorar",
         clearSearch: "Limpiar búsqueda",
         connectToProfile: "Conecta tu wallet",
+        collapseSidebar: "Cerrar la barra lateral",
+        expandSidebar: "Abrir la barra lateral",
         searchPlaceholder: "Buscar modelos 3D, creadores...",
       },
       wallet: {
@@ -444,6 +446,8 @@ const resources = {
         explore: "Explore",
         clearSearch: "Clear search",
         connectToProfile: "Connect your wallet",
+        collapseSidebar: "Collapse sidebar",
+        expandSidebar: "Expand sidebar",
         searchPlaceholder: "Search 3D models, creators...",
       },
       wallet: {

@@ -25,6 +25,8 @@ import {
   Trophy,
   AlertTriangle,
   RefreshCw,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import {
   switchToSoneiumMinato,
@@ -100,6 +102,25 @@ export default function Layout({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
 
+  // Estado persistente en localStorage para el colapso de la barra lateral (estilo MakerWorld)
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("blockmaker_sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebarCollapse = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("blockmaker_sidebar_collapsed", String(next));
+      } catch {}
+      return next;
+    });
+  };
+
   const isProfileActive = Boolean(
     account && location.pathname.toLowerCase() === `/creator/${account.toLowerCase()}`
   );
@@ -155,8 +176,8 @@ export default function Layout({
       {/* 1. TOPBAR SUPERIOR FIJO SIN BORDES RÍGIDOS */}
       <header className="fixed top-0 inset-x-0 h-20 z-40 bg-gray-900/90 backdrop-blur-xl shadow-md">
         <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-4">
-          {/* Izquierda: Botón menú móvil + Logo Oficial BlockMaker */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Izquierda: Botón menú móvil + Botón alternar barra lateral + Logo Oficial BlockMaker */}
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -167,6 +188,21 @@ export default function Layout({
                 <X className="w-5 h-5" />
               ) : (
                 <Menu className="w-5 h-5" />
+              )}
+            </button>
+
+            {/* Botón para alternar barra lateral colapsada / expandida en desktop (estilo MakerWorld) */}
+            <button
+              type="button"
+              onClick={toggleSidebarCollapse}
+              className="hidden lg:flex items-center justify-center p-2 rounded-xl bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white transition shadow-sm border border-gray-700/50"
+              title={isSidebarCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+              aria-label={isSidebarCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+            >
+              {isSidebarCollapsed ? (
+                <PanelLeftOpen className="w-5 h-5 text-indigo-400" />
+              ) : (
+                <PanelLeftClose className="w-5 h-5" />
               )}
             </button>
 
@@ -427,18 +463,24 @@ export default function Layout({
         />
       )}
 
-      {/* 2. SIDEBAR LATERAL IZQUIERDO FIJO (250px en desktop, ocultable en móvil) */}
+      {/* 2. SIDEBAR LATERAL IZQUIERDO FIJO (250px expandido, ~72px colapsado en desktop, ocultable en móvil) */}
       <aside
-        className={`fixed top-20 bottom-0 left-0 z-30 w-[250px] bg-gray-900/75 backdrop-blur-xl flex flex-col justify-between transition-transform duration-200 ease-in-out ${
+        className={`fixed top-20 bottom-0 left-0 z-30 ${
+          isSidebarCollapsed ? "w-[250px] lg:w-[72px]" : "w-[250px]"
+        } bg-gray-900/75 backdrop-blur-xl flex flex-col justify-between transition-all duration-200 ease-in-out ${
           mobileMenuOpen
             ? "translate-x-0"
             : "-translate-x-full lg:translate-x-0"
         }`}
       >
         {/* Navegación Principal */}
-        <div className="p-4 space-y-6 overflow-y-auto">
+        <div className={`p-4 ${isSidebarCollapsed ? "lg:px-2" : ""} space-y-6 overflow-y-auto`}>
           <div>
-            <p className="px-3 mb-2.5 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+            <p
+              className={`px-3 mb-2.5 text-[10px] font-bold uppercase tracking-wider text-gray-500 ${
+                isSidebarCollapsed ? "lg:hidden" : ""
+              }`}
+            >
               {t("nav.explore")}
             </p>
             <nav className="space-y-1.5">
@@ -453,14 +495,19 @@ export default function Layout({
                     key={item.id}
                     type="button"
                     onClick={() => handleNavClick(item.id)}
-                    className={`w-full px-3.5 py-2.5 rounded-2xl text-left transition flex items-center gap-3 group ${
+                    title={t(item.labelKey)}
+                    className={`w-full ${
+                      isSidebarCollapsed
+                        ? "px-3.5 lg:px-2 py-2.5 justify-start lg:justify-center"
+                        : "px-3.5 py-2.5"
+                    } rounded-2xl text-left transition flex items-center gap-3 group relative ${
                       isActive
                         ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20"
                         : "text-gray-400 hover:text-gray-100 hover:bg-gray-800/70"
                     }`}
                   >
                     <div
-                      className={`p-2 rounded-xl transition ${
+                      className={`p-2 rounded-xl transition shrink-0 ${
                         isActive
                           ? "bg-white/15 text-white"
                           : "bg-gray-800/80 text-gray-400 group-hover:text-indigo-400"
@@ -468,7 +515,7 @@ export default function Layout({
                     >
                       <Icon className="w-4 h-4" />
                     </div>
-                    <div className="overflow-hidden">
+                    <div className={`overflow-hidden ${isSidebarCollapsed ? "lg:hidden" : ""}`}>
                       <p className="text-sm font-semibold leading-tight truncate">
                         {t(item.labelKey)}
                       </p>
@@ -489,14 +536,19 @@ export default function Layout({
                 <Link
                   to={`/creator/${account}`}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full px-3.5 py-2.5 rounded-2xl text-left transition flex items-center gap-3 group ${
+                  title={t("nav.profile")}
+                  className={`w-full ${
+                    isSidebarCollapsed
+                      ? "px-3.5 lg:px-2 py-2.5 justify-start lg:justify-center"
+                      : "px-3.5 py-2.5"
+                  } rounded-2xl text-left transition flex items-center gap-3 group relative ${
                     isProfileActive
                       ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20"
                       : "text-gray-400 hover:text-gray-100 hover:bg-gray-800/70"
                   }`}
                 >
                   <div
-                    className={`p-2 rounded-xl transition ${
+                    className={`p-2 rounded-xl transition shrink-0 ${
                       isProfileActive
                         ? "bg-white/15 text-white"
                         : "bg-gray-800/80 text-gray-400 group-hover:text-indigo-400"
@@ -504,7 +556,7 @@ export default function Layout({
                   >
                     <User className="w-4 h-4" />
                   </div>
-                  <div className="overflow-hidden">
+                  <div className={`overflow-hidden ${isSidebarCollapsed ? "lg:hidden" : ""}`}>
                     <p className="text-sm font-semibold leading-tight truncate">
                       {t("nav.profile")}
                     </p>
@@ -520,12 +572,16 @@ export default function Layout({
               ) : (
                 <div
                   title={t("nav.connectToProfile")}
-                  className="w-full px-3.5 py-2.5 rounded-2xl text-left flex items-center gap-3 opacity-40 cursor-not-allowed select-none text-gray-500"
+                  className={`w-full ${
+                    isSidebarCollapsed
+                      ? "px-3.5 lg:px-2 py-2.5 justify-start lg:justify-center"
+                      : "px-3.5 py-2.5"
+                  } rounded-2xl text-left flex items-center gap-3 opacity-40 cursor-not-allowed select-none text-gray-500`}
                 >
-                  <div className="p-2 rounded-xl bg-gray-800/50 text-gray-500">
+                  <div className="p-2 rounded-xl bg-gray-800/50 text-gray-500 shrink-0">
                     <User className="w-4 h-4" />
                   </div>
-                  <div className="overflow-hidden">
+                  <div className={`overflow-hidden ${isSidebarCollapsed ? "lg:hidden" : ""}`}>
                     <p className="text-sm font-semibold leading-tight truncate">
                       {t("nav.profile")}
                     </p>
@@ -539,7 +595,11 @@ export default function Layout({
           </div>
 
           {/* Panel de Regla de Negocio On-Chain */}
-          <div className="p-4 rounded-2xl bg-gray-950/60 space-y-2">
+          <div
+            className={`p-4 rounded-2xl bg-gray-950/60 space-y-2 ${
+              isSidebarCollapsed ? "lg:hidden" : ""
+            }`}
+          >
             <div className="flex items-center gap-2 text-xs font-semibold text-gray-200">
               <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
               <span>Economía BlockMaker</span>
@@ -562,89 +622,113 @@ export default function Layout({
         </div>
 
         {/* Estado del Contrato en Soneium Minato en el pie del Sidebar */}
-        <div className="p-4 bg-gray-950/50 space-y-2.5">
-          {isContractReady ? (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Contrato Activo</span>
+        <div
+          className={`p-4 bg-gray-950/50 ${
+            isSidebarCollapsed ? "lg:p-2.5 lg:flex lg:flex-col lg:items-center" : "space-y-2.5"
+          }`}
+        >
+          {isSidebarCollapsed ? (
+            <div className="hidden lg:flex flex-col items-center gap-2 py-1">
+              <a
+                href={`https://soneium-minato.blockscout.com/address/${contractAddress}`}
+                target="_blank"
+                rel="noreferrer"
+                title="Contrato Activo (Soneium Minato)"
+                className="p-2 rounded-xl bg-gray-900 text-emerald-400 hover:text-emerald-300 transition"
+              >
+                <ShieldCheck className="w-5 h-5" />
+              </a>
+            </div>
+          ) : null}
+
+          <div className={isSidebarCollapsed ? "lg:hidden space-y-2.5" : "space-y-2.5"}>
+            {isContractReady ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Contrato Activo</span>
+                  </span>
+                  <a
+                    href={`https://soneium-minato.blockscout.com/address/${contractAddress}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-indigo-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Blockscout</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+                <p className="px-2.5 py-1.5 rounded-xl bg-gray-900 font-mono text-[10px] text-gray-300 truncate">
+                  {contractAddress}
+                </p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={isDeploying}
+                onClick={onDeployContract}
+                className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-50 text-white font-semibold text-xs shadow-md transition flex items-center justify-center gap-1.5"
+              >
+                <Rocket className="w-3.5 h-3.5" />
+                <span>
+                  {isDeploying ? "Desplegando..." : "Desplegar Contrato"}
                 </span>
+              </button>
+            )}
+
+            {(deployStatus || deployError) && (
+              <p
+                className={`text-[10px] leading-snug ${
+                  deployError ? "text-rose-400" : "text-indigo-300"
+                }`}
+              >
+                {deployError || deployStatus}
+              </p>
+            )}
+
+            {/* Enlaces de Soporte y Redes Oficiales */}
+            <div className="pt-2 border-t border-gray-800/60 space-y-2">
+              <a
+                href="mailto:blockmaker@cortantescreativos.com.ar"
+                title="Contact Support"
+                className="text-[11px] text-gray-400 hover:text-blue-500 transition-colors duration-200 flex items-center gap-1.5 group truncate"
+              >
+                <Mail className="w-3.5 h-3.5 shrink-0 text-gray-400 group-hover:text-blue-500 transition-colors duration-200" />
+                <span className="truncate">blockmaker@cortantescreativos.com.ar</span>
+              </a>
+
+              <div className="text-[10px] text-gray-500 flex items-center justify-between pt-0.5">
+                <span>Soneium Minato · Chain ID: 1946</span>
                 <a
-                  href={`https://soneium-minato.blockscout.com/address/${contractAddress}`}
+                  href="https://x.com/BlockMaker3D"
                   target="_blank"
-                  rel="noreferrer"
-                  className="text-indigo-400 hover:underline inline-flex items-center gap-1"
+                  rel="noopener noreferrer"
+                  title="Follow BlockMaker on X"
+                  aria-label="Follow BlockMaker on X"
+                  className="text-gray-400 hover:text-blue-500 transition-colors duration-200 inline-flex items-center gap-1"
                 >
-                  <span>Blockscout</span>
-                  <ExternalLink className="w-3 h-3" />
+                  <svg
+                    className="w-3.5 h-3.5 fill-current"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                  </svg>
+                  <span>@BlockMaker3D</span>
                 </a>
               </div>
-              <p className="px-2.5 py-1.5 rounded-xl bg-gray-900 font-mono text-[10px] text-gray-300 truncate">
-                {contractAddress}
-              </p>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={isDeploying}
-              onClick={onDeployContract}
-              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-50 text-white font-semibold text-xs shadow-md transition flex items-center justify-center gap-1.5"
-            >
-              <Rocket className="w-3.5 h-3.5" />
-              <span>
-                {isDeploying ? "Desplegando..." : "Desplegar Contrato"}
-              </span>
-            </button>
-          )}
-
-          {(deployStatus || deployError) && (
-            <p
-              className={`text-[10px] leading-snug ${
-                deployError ? "text-rose-400" : "text-indigo-300"
-              }`}
-            >
-              {deployError || deployStatus}
-            </p>
-          )}
-
-          {/* Enlaces de Soporte y Redes Oficiales */}
-          <div className="pt-2 border-t border-gray-800/60 space-y-2">
-            <a
-              href="mailto:blockmaker@cortantescreativos.com.ar"
-              title="Contact Support"
-              className="text-[11px] text-gray-400 hover:text-blue-500 transition-colors duration-200 flex items-center gap-1.5 group truncate"
-            >
-              <Mail className="w-3.5 h-3.5 shrink-0 text-gray-400 group-hover:text-blue-500 transition-colors duration-200" />
-              <span className="truncate">blockmaker@cortantescreativos.com.ar</span>
-            </a>
-
-            <div className="text-[10px] text-gray-500 flex items-center justify-between pt-0.5">
-              <span>Soneium Minato · Chain ID: 1946</span>
-              <a
-                href="https://x.com/BlockMaker3D"
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Follow BlockMaker on X"
-                aria-label="Follow BlockMaker on X"
-                className="text-gray-400 hover:text-blue-500 transition-colors duration-200 inline-flex items-center gap-1"
-              >
-                <svg
-                  className="w-3.5 h-3.5 fill-current"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-                </svg>
-                <span>@BlockMaker3D</span>
-              </a>
             </div>
           </div>
         </div>
       </aside>
 
       {/* 3. ÁREA DE CONTENIDO PRINCIPAL AMPLIA Y CON ESPACIADO RESPIRABLE */}
-      <div className="pt-20 lg:pl-[250px] flex-1 flex flex-col min-w-0">
+      <div
+        className={`pt-20 ${
+          isSidebarCollapsed ? "lg:pl-[72px]" : "lg:pl-[250px]"
+        } flex-1 flex flex-col min-w-0 transition-all duration-200 ease-in-out`}
+      >
         {/* Banner Global de Advertencia de Red Incorrecta */}
         {isWrongNetwork && (
           <div className="bg-gradient-to-r from-amber-950/90 via-rose-950/90 to-amber-950/90 border-b border-amber-500/40 px-4 sm:px-6 py-3 text-xs sm:text-sm text-amber-200 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xl z-20">

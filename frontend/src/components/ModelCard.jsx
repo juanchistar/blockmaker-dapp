@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAccount, useChainId } from "wagmi";
@@ -11,6 +11,8 @@ import {
   Heart,
   Bookmark,
   BookmarkCheck,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
 import {
@@ -117,19 +119,39 @@ export default function ModelCard({
     };
   }, [modelId, address]);
 
-  const rawPhotoCandidate =
-    (Array.isArray(design.photos) && design.photos.length > 0 && design.photos[0]) ||
-    (Array.isArray(design.photoGatewayUrls) &&
-      design.photoGatewayUrls.length > 0 &&
-      design.photoGatewayUrls[0]) ||
-    (Array.isArray(design.photoUris) &&
-      design.photoUris.length > 0 &&
-      design.photoUris[0]) ||
-    (Array.isArray(design.photoCids) &&
-      design.photoCids.length > 0 &&
-      design.photoCids[0]) ||
-    design.image ||
-    "";
+  // Recolectar todas las fotos disponibles del modelo
+  const allPhotoCandidates = useMemo(() => {
+    const rawList =
+      (Array.isArray(design.photos) && design.photos.length > 0
+        ? design.photos
+        : null) ||
+      (Array.isArray(design.photoGatewayUrls) &&
+        design.photoGatewayUrls.length > 0
+        ? design.photoGatewayUrls
+        : null) ||
+      (Array.isArray(design.photoUris) &&
+        design.photoUris.length > 0
+        ? design.photoUris
+        : null) ||
+      (Array.isArray(design.photoCids) &&
+        design.photoCids.length > 0
+        ? design.photoCids
+        : null) ||
+      (design.image ? [design.image] : []);
+
+    return (rawList || []).filter(Boolean);
+  }, [
+    design.photos,
+    design.photoGatewayUrls,
+    design.photoUris,
+    design.photoCids,
+    design.image,
+  ]);
+
+  const [currentPhotoIdx, setCurrentPhotoIdx] = useState(0);
+  const totalPhotos = allPhotoCandidates.length;
+  const safePhotoIdx = currentPhotoIdx < totalPhotos ? currentPhotoIdx : 0;
+  const rawPhotoCandidate = allPhotoCandidates[safePhotoIdx] || "";
 
   const resolvedPrimaryUrl = resolveIpfsUrl(rawPhotoCandidate);
   const resolvedSecondaryUrl = getFallbackIpfsGatewayUrl(rawPhotoCandidate);
@@ -197,7 +219,7 @@ export default function ModelCard({
     <div className="rounded-2xl bg-gray-900 hover:bg-gray-900/95 transition-all duration-200 flex flex-col overflow-hidden shadow-lg hover:shadow-xl">
       {/* Contenedor Visual: Imagen Estática con <Link> a /model/:id vs Visor 3D bajo demanda */}
       <div className="p-3 pb-0">
-        <div className="relative w-full h-56 rounded-xl overflow-hidden bg-gray-950">
+        <div className="relative group/card w-full h-56 rounded-xl overflow-hidden bg-gray-950">
           {is3DViewActive ? (
             <>
               <ModelViewer
@@ -217,7 +239,7 @@ export default function ModelCard({
                   e.stopPropagation();
                   setIs3DViewActive(false);
                 }}
-                className="absolute top-3 left-3 z-20 px-3 py-1.5 rounded-xl bg-gray-900/90 hover:bg-gray-800 text-gray-200 text-xs font-semibold backdrop-blur-md transition flex items-center gap-1.5 shadow-md"
+                className="absolute top-3 left-3 z-20 px-3 py-1.5 rounded-xl bg-gray-900/90 hover:bg-gray-800 text-gray-200 text-xs font-semibold backdrop-blur-md transition flex items-center gap-1.5 shadow-md border border-gray-700/60"
               >
                 <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
                 <span>{t("card.viewPhoto")}</span>
@@ -246,7 +268,45 @@ export default function ModelCard({
                 />
               </Link>
 
-              {/* Botón superpuesto "Ver 3D" */}
+              {/* Flechas laterales para recorrer las fotos sin entrar al detalle */}
+              {totalPhotos > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setCurrentPhotoIdx((prev) => (prev > 0 ? prev - 1 : totalPhotos - 1));
+                    }}
+                    className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-gray-950/80 hover:bg-gray-900 text-white flex items-center justify-center backdrop-blur-md opacity-90 sm:opacity-0 group-hover/card:opacity-100 transition-all duration-200 shadow-lg border border-gray-700/60 hover:scale-110 active:scale-95"
+                    title="Foto anterior"
+                    aria-label="Foto anterior"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setCurrentPhotoIdx((prev) => (prev < totalPhotos - 1 ? prev + 1 : 0));
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-gray-950/80 hover:bg-gray-900 text-white flex items-center justify-center backdrop-blur-md opacity-90 sm:opacity-0 group-hover/card:opacity-100 transition-all duration-200 shadow-lg border border-gray-700/60 hover:scale-110 active:scale-95"
+                    title="Foto siguiente"
+                    aria-label="Foto siguiente"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+
+                  {/* Indicador sutil de foto activa ej. 1/3 en la esquina superior derecha */}
+                  <div className="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded-md bg-black/60 text-[10px] font-mono text-gray-300 backdrop-blur-sm pointer-events-none opacity-90 sm:opacity-0 group-hover/card:opacity-100 transition-opacity">
+                    {safePhotoIdx + 1}/{totalPhotos}
+                  </div>
+                </>
+              )}
+
+              {/* Botón superpuesto "Ver 3D" en esquina inferior derecha */}
               <button
                 type="button"
                 onClick={(e) => {
@@ -255,7 +315,7 @@ export default function ModelCard({
                   setIs3DViewActive(true);
                   recordInspectedModel(modelId, address);
                 }}
-                className="absolute bottom-3 right-3 z-10 px-3.5 py-1.5 rounded-xl bg-indigo-600/95 hover:bg-indigo-500 text-white text-xs font-semibold backdrop-blur-md transition flex items-center gap-1.5 shadow-lg"
+                className="absolute bottom-3 right-3 z-10 px-3.5 py-1.5 rounded-xl bg-indigo-600/95 hover:bg-indigo-500 text-white text-xs font-semibold backdrop-blur-md transition flex items-center gap-1.5 shadow-lg border border-indigo-400/40"
               >
                 <Box className="w-3.5 h-3.5" />
                 <span>{t("card.view3d")}</span>
@@ -263,73 +323,69 @@ export default function ModelCard({
             </>
           )}
 
-            {/* Botones Flotantes Superpuestos: Like con Contador y Guardar */}
-            <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const res = toggleLike(modelId, address);
-                  setIsLiked(res.isLiked);
-                  setLikesCount(res.count);
-                }}
-                className={`px-2 py-1 rounded-lg backdrop-blur-md transition flex items-center gap-1 text-[11px] font-semibold border ${
-                  isLiked
-                    ? "bg-rose-500/80 border-rose-400 text-white shadow-md shadow-rose-500/20"
-                    : "bg-black/60 border-black/40 text-gray-200 hover:text-white hover:bg-black/80"
-                }`}
-                title={isLiked ? t("card.liked") : t("card.like")}
-              >
-                <Heart
-                  className={`w-3 h-3 transition-transform ${
-                    isLiked ? "fill-white text-white scale-110" : "text-gray-300"
-                  }`}
-                />
-                <span className="font-mono text-[10px]">{likesCount}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const res = toggleSaveModel(modelId, address);
-                  setIsSaved(res.isSaved);
-                }}
-                className={`p-1 rounded-lg backdrop-blur-md transition flex items-center justify-center border ${
-                  isSaved
-                    ? "bg-amber-500/80 border-amber-400 text-white shadow-md shadow-amber-500/20"
-                    : "bg-black/60 border-black/40 text-gray-200 hover:text-white hover:bg-black/80"
-                }`}
-                title={isSaved ? t("card.saved") : t("card.save")}
-              >
-                {isSaved ? (
-                  <BookmarkCheck className="w-3.5 h-3.5 text-white" />
-                ) : (
-                  <Bookmark className="w-3.5 h-3.5 text-gray-300" />
-                )}
-              </button>
-            </div>
-
-            {/* Etiquetas de Información Técnica (Badges Superpuestos) */}
-            <div
-              className={`absolute left-2.5 z-10 flex items-center gap-1.5 flex-wrap pointer-events-none ${
-                is3DViewActive ? "bottom-2.5" : "top-2.5"
+          {/* Botones Flotantes Superpuestos en esquina inferior izquierda (bottom-left): Like con Contador y Guardar */}
+          <div className="absolute bottom-3 left-3 z-20 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const res = toggleLike(modelId, address);
+                setIsLiked(res.isLiked);
+                setLikesCount(res.count);
+              }}
+              className={`px-2.5 py-1.5 rounded-xl backdrop-blur-md transition flex items-center gap-1.5 text-xs font-semibold border shadow-md ${
+                isLiked
+                  ? "bg-rose-500/85 border-rose-400/80 text-white shadow-rose-500/25"
+                  : "bg-gray-900/85 border-gray-700/70 text-gray-200 hover:text-white hover:bg-gray-800/90"
               }`}
+              title={isLiked ? t("card.liked") : t("card.like")}
             >
-              <span className="bg-black bg-opacity-60 text-white text-[11px] font-semibold px-2 py-1 rounded-md backdrop-blur-sm">
-                {design.format || "STL"}
-              </span>
-              <span className="bg-black bg-opacity-60 text-indigo-200 text-[11px] font-medium px-2 py-1 rounded-md backdrop-blur-sm">
-                {design.layerHeight || design.printSettings?.layerHeight || "0.20 mm"}
-              </span>
-              {fileSizeLabel && (
-                <span className="bg-black bg-opacity-60 text-gray-300 text-[11px] font-mono px-2 py-1 rounded-md backdrop-blur-sm">
-                  {fileSizeLabel}
-                </span>
+              <Heart
+                className={`w-3.5 h-3.5 transition-transform ${
+                  isLiked ? "fill-white text-white scale-110" : "text-gray-300"
+                }`}
+              />
+              <span className="font-mono text-xs">{likesCount}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const res = toggleSaveModel(modelId, address);
+                setIsSaved(res.isSaved);
+              }}
+              className={`p-1.5 rounded-xl backdrop-blur-md transition flex items-center justify-center border shadow-md ${
+                isSaved
+                  ? "bg-amber-500/85 border-amber-400/80 text-white shadow-amber-500/25"
+                  : "bg-gray-900/85 border-gray-700/70 text-gray-200 hover:text-white hover:bg-gray-800/90"
+              }`}
+              title={isSaved ? t("card.saved") : t("card.save")}
+            >
+              {isSaved ? (
+                <BookmarkCheck className="w-3.5 h-3.5 text-white" />
+              ) : (
+                <Bookmark className="w-3.5 h-3.5 text-gray-300" />
               )}
-            </div>
+            </button>
+          </div>
+
+          {/* Etiquetas de Información Técnica (Badges Superpuestos en esquina superior izquierda) */}
+          <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 flex-wrap pointer-events-none">
+            <span className="bg-black/70 text-white text-[11px] font-semibold px-2 py-1 rounded-md backdrop-blur-sm border border-white/10">
+              {design.format || "STL"}
+            </span>
+            <span className="bg-black/70 text-indigo-200 text-[11px] font-medium px-2 py-1 rounded-md backdrop-blur-sm border border-white/10">
+              {design.layerHeight || design.printSettings?.layerHeight || "0.20 mm"}
+            </span>
+            {fileSizeLabel && (
+              <span className="bg-black/70 text-gray-300 text-[11px] font-mono px-2 py-1 rounded-md backdrop-blur-sm border border-white/10">
+                {fileSizeLabel}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
