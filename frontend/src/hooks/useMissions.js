@@ -353,31 +353,91 @@ export function useMissions({
         }
 
         if (data && isMounted) {
+          const completedQuestsArray = Array.isArray(data.completed_quests)
+            ? data.completed_quests.map(String)
+            : [];
+          const serverCompletedSet = new Set(completedQuestsArray);
+
           setServerData({
             points: Number(data.points) || 0,
             mintsCount: Number(data.mints_count) || 0,
             purchasesCount: Number(data.purchases_count) || 0,
-            completedQuests: Array.isArray(data.completed_quests)
-              ? data.completed_quests.map(String)
-              : [],
+            completedQuests: completedQuestsArray,
           });
 
           // Si Supabase contiene misiones completadas no marcadas localmente, sincronizarlas
-          if (Array.isArray(data.completed_quests) && data.completed_quests.length > 0) {
-            const serverCompletedSet = new Set(data.completed_quests.map(String));
-            const todayIso = getDailyDateString();
-            const legacyToday = new Date().toDateString();
-            const checkinKey = getCheckinStorageKey(targetWallet);
-            const web3LoginKey = getWeb3LoginStorageKey(targetWallet);
-            let lastCheckin = null;
-            let lastWeb3Login = null;
-            try {
-              lastCheckin = localStorage.getItem(checkinKey);
-              lastWeb3Login = localStorage.getItem(web3LoginKey);
-            } catch {}
-            const isCheckinDoneToday = lastCheckin === todayIso || lastCheckin === legacyToday;
-            const isWeb3LoginDoneToday = lastWeb3Login === todayIso || lastWeb3Login === legacyToday;
+          const todayIso = getDailyDateString();
+          const legacyToday = new Date().toDateString();
+          const checkinKey = getCheckinStorageKey(targetWallet);
+          const web3LoginKey = getWeb3LoginStorageKey(targetWallet);
+          let lastCheckin = null;
+          let lastWeb3Login = null;
+          try {
+            lastCheckin = localStorage.getItem(checkinKey);
+            lastWeb3Login = localStorage.getItem(web3LoginKey);
+          } catch {}
+          const isCheckinDoneToday = lastCheckin === todayIso || lastCheckin === legacyToday;
+          const isWeb3LoginDoneToday = lastWeb3Login === todayIso || lastWeb3Login === legacyToday;
 
+          // Reconciliación automática y protegida de misiones diarias completadas hoy:
+          // Si el usuario completó hoy el Check-in o Web3 Login pero en Supabase aún no figura el token diario de hoy
+          const checkinDailyToken = `daily_8_${todayIso}`;
+          const web3LoginDailyToken = `daily_11_${todayIso}`;
+          const needsCheckinReconcile = isCheckinDoneToday && !serverCompletedSet.has(checkinDailyToken);
+          const needsWeb3LoginReconcile = isWeb3LoginDoneToday && !serverCompletedSet.has(web3LoginDailyToken);
+
+          if (needsCheckinReconcile || needsWeb3LoginReconcile) {
+            (async () => {
+              let updatedPts = Number(data.points) || 0;
+              let currentQuests = Array.from(serverCompletedSet);
+
+              if (needsCheckinReconcile) {
+                const res = await syncLeaderboardActivity({
+                  walletAddress: targetWallet,
+                  type: "daily_quest",
+                  questId: 8,
+                  points: 25,
+                  isDaily: true,
+                  date: todayIso,
+                  completedQuestIds: currentQuests,
+                  mintsCount: Math.max(creatorModels?.length || 0, Number(data.mints_count) || 0),
+                  purchasesCount: Number(data.purchases_count) || 0,
+                });
+                if (res?.updatedPoints !== undefined) {
+                  updatedPts = res.updatedPoints;
+                  if (res.completedQuests) currentQuests = res.completedQuests;
+                }
+              }
+
+              if (needsWeb3LoginReconcile) {
+                const res = await syncLeaderboardActivity({
+                  walletAddress: targetWallet,
+                  type: "daily_quest",
+                  questId: 11,
+                  points: 15,
+                  isDaily: true,
+                  date: todayIso,
+                  completedQuestIds: currentQuests,
+                  mintsCount: Math.max(creatorModels?.length || 0, Number(data.mints_count) || 0),
+                  purchasesCount: Number(data.purchases_count) || 0,
+                });
+                if (res?.updatedPoints !== undefined) {
+                  updatedPts = res.updatedPoints;
+                  if (res.completedQuests) currentQuests = res.completedQuests;
+                }
+              }
+
+              if (isMounted) {
+                setServerData((prev) => ({
+                  ...(prev || {}),
+                  points: updatedPts,
+                  completedQuests: currentQuests,
+                }));
+              }
+            })();
+          }
+
+          if (completedQuestsArray.length > 0) {
             setMissions((prev) => {
               let hasChanges = false;
               const merged = prev.map((m) => {
@@ -479,14 +539,16 @@ export function useMissions({
             questId: id,
             points: target.points,
             isDaily: true,
+            date: getDailyDateString(),
             completedQuestIds: updated.filter((m) => m.isCompleted).map((m) => String(m.id)),
             mintsCount: Math.max(creatorModels?.length || 0, serverData?.mintsCount || 0),
             purchasesCount: serverData?.purchasesCount || 0,
           }).then((res) => {
-            if (res?.updatedPoints) {
+            if (res?.updatedPoints !== undefined) {
               setServerData((prev) => ({
                 ...(prev || {}),
                 points: res.updatedPoints,
+                completedQuests: res.completedQuests || prev?.completedQuests || [],
               }));
             }
           });

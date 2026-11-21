@@ -113,9 +113,56 @@ export default async function handler(req, res) {
     let finalPurchases = currentPurchases;
 
     const type = body.type || "quest";
+    const clientDate =
+      typeof body.date === "string" && body.date.match(/^\d{4}-\d{2}-\d{2}$/)
+        ? body.date
+        : new Date().toISOString().slice(0, 10);
 
     // 3. Procesar según el tipo de actualización
-    if (
+    if (type === "daily_quest" || body.isDaily) {
+      // Misiones diarias (Check-in diario id: 8 y Web3 Login diario id: 11):
+      // Acumulan puntos diariamente (+25 pts / +15 pts) sobre el total de la wallet.
+      // Usamos un token con fecha ('daily_<questId>_<date>') para proteger contra doble acreditación el mismo día.
+      const qId =
+        body.questId !== undefined && body.questId !== null
+          ? String(body.questId)
+          : "daily";
+      const dailyKey = `daily_${qId}_${clientDate}`;
+
+      if (!completedQuestsSet.has(dailyKey)) {
+        finalPoints = currentPoints + Math.max(0, Math.round(Number(body.points) || 0));
+        completedQuestsSet.add(dailyKey);
+      } else {
+        console.log(
+          `[Sync-Quest] ℹ️ La misión diaria ${qId} ya fue acreditada hoy (${clientDate}) para ${normalizedAddress}.`
+        );
+      }
+
+      if (body.questId !== undefined && body.questId !== null) {
+        completedQuestsSet.add(String(body.questId));
+      }
+      if (Array.isArray(body.completedQuestIds)) {
+        body.completedQuestIds.forEach((id) => completedQuestsSet.add(String(id)));
+      }
+      if (body.mintsCount !== undefined || body.mints_count !== undefined) {
+        finalMints = Math.max(
+          currentMints,
+          Math.round(Number(body.mintsCount ?? body.mints_count) || 0)
+        );
+      }
+      if (body.purchasesCount !== undefined || body.purchases_count !== undefined) {
+        finalPurchases = Math.max(
+          currentPurchases,
+          Math.round(Number(body.purchasesCount ?? body.purchases_count) || 0)
+        );
+      }
+    } else if (type === "mint") {
+      finalPoints = currentPoints + Math.round(Number(body.points) || 100);
+      finalMints = currentMints + 1;
+    } else if (type === "purchase") {
+      finalPoints = currentPoints + Math.round(Number(body.points) || 50);
+      finalPurchases = currentPurchases + 1;
+    } else if (
       type === "batch_sync" ||
       Array.isArray(body.completedQuestIds) ||
       Array.isArray(body.completed_quests)
@@ -145,12 +192,6 @@ export default async function handler(req, res) {
           Math.round(Number(body.purchasesCount ?? body.purchases_count) || 0)
         );
       }
-    } else if (type === "mint") {
-      finalPoints = currentPoints + Math.round(Number(body.points) || 100);
-      finalMints = currentMints + 1;
-    } else if (type === "purchase") {
-      finalPoints = currentPoints + Math.round(Number(body.points) || 50);
-      finalPurchases = currentPurchases + 1;
     } else if (body.questId !== undefined && body.questId !== null) {
       const qId = String(body.questId);
       if (!completedQuestsSet.has(qId)) {

@@ -12,6 +12,7 @@ export async function syncLeaderboardActivity({
   questId,
   points,
   isDaily,
+  date,
   txHash,
   completedQuestIds,
   totalPoints,
@@ -29,6 +30,7 @@ export async function syncLeaderboardActivity({
     questId: questId !== undefined && questId !== null ? String(questId) : undefined,
     points: points !== undefined ? Number(points) : undefined,
     isDaily: isDaily !== undefined ? Boolean(isDaily) : undefined,
+    date: date || undefined,
     txHash: txHash || undefined,
     completedQuestIds: Array.isArray(completedQuestIds)
       ? completedQuestIds.map(String)
