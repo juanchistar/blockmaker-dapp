@@ -285,15 +285,16 @@ const resources = {
         exploreOtherModels: "Explorar otros modelos",
         referrals: {
           title: "Programa de Referidos",
-          badge: "+150 pts por invitado",
-          desc: "Invita a otros creadores compartiendo tu enlace único. Ganas +150 pts cuando completen su primer Daily Web3 Login, y ellos reciben un bono de bienvenida de +75 pts.",
+          badge: "+150 pts por primer Mint (Máx. 15)",
+          desc: "Invita a otros creadores compartiendo tu enlace único. Ganas +150 pts cuando tu invitado complete su primer Mint 3D en BlockMaker, y él recibe un bono de bienvenida de +75 pts.",
           yourLink: "Tu Enlace Único de Referido:",
           copyLink: "Copiar Enlace",
           copied: "¡Copiado!",
-          validatedCount: "Referidos Validados:",
+          validatedCount: "Referidos Validados (Máx. 15):",
           noWallet: "Conecta tu wallet para generar tu enlace de referido.",
           toastCopied: "Enlace de referido copiado al portapapeles.",
           referredBy: "Invitado por: {{address}}",
+          maxReachedNotice: "Has alcanzado el límite máximo de 15 referidos.",
         },
         missions: {
           categories: {
@@ -730,15 +731,16 @@ const resources = {
         exploreOtherModels: "Explore other models",
         referrals: {
           title: "Referral Program",
-          badge: "+150 pts per referral",
-          desc: "Invite fellow creators with your unique link. You earn +150 pts when they complete their first Daily Web3 Login, and they receive a +75 pts welcome bonus.",
+          badge: "+150 pts per first Mint (Max 15)",
+          desc: "Invite fellow creators with your unique link. You earn +150 pts when your friend completes their first 3D Mint on BlockMaker, and they receive a +75 pts welcome bonus.",
           yourLink: "Your Unique Referral Link:",
           copyLink: "Copy Link",
           copied: "Copied!",
-          validatedCount: "Validated Referrals:",
+          validatedCount: "Validated Referrals (Max 15):",
           noWallet: "Connect your wallet to generate your referral link.",
           toastCopied: "Referral link copied to clipboard.",
           referredBy: "Referred by: {{address}}",
+          maxReachedNotice: "You have reached the maximum cap of 15 referrals.",
         },
         missions: {
           categories: {

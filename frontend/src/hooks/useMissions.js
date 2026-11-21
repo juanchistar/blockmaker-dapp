@@ -652,6 +652,58 @@ export function useMissions({
     }
   }, [creatorModels, missions, completeMission]);
 
+  // 5.a Activación desacoplada del bono de Referido tras confirmar el Primer Mint
+  useEffect(() => {
+    const activeWallet = targetWallet || connectedAccount;
+    if (!activeWallet) return;
+
+    try {
+      if (localStorage.getItem("blockmaker_ref_used") === "1") return;
+      const pendingReferrer = localStorage.getItem("blockmaker_referrer");
+      if (
+        !pendingReferrer ||
+        pendingReferrer.toLowerCase() === activeWallet.toLowerCase()
+      ) {
+        return;
+      }
+
+      const hasMinted =
+        (creatorModels && creatorModels.length > 0) ||
+        (serverData && Number(serverData.mintsCount) >= 1);
+
+      if (hasMinted) {
+        syncLeaderboardActivity({
+          walletAddress: activeWallet,
+          type: "register_referral",
+          referee: activeWallet,
+          referrer: pendingReferrer,
+          hasMinted: true,
+        }).then((refRes) => {
+          if (refRes?.success) {
+            localStorage.removeItem("blockmaker_referrer");
+            localStorage.setItem("blockmaker_ref_used", "1");
+            if (refRes?.updatedRefereePoints !== undefined) {
+              setServerData((prev) => ({
+                ...(prev || {}),
+                points: refRes.updatedRefereePoints,
+                referredBy: pendingReferrer.toLowerCase(),
+              }));
+            }
+            toast.success(
+              "¡Bono de bienvenida por referido activado por tu primer Mint! +75 pts",
+              { icon: "🎁" }
+            );
+          } else if (refRes?.alreadyReferred) {
+            localStorage.removeItem("blockmaker_referrer");
+            localStorage.setItem("blockmaker_ref_used", "1");
+          }
+        });
+      }
+    } catch (refErr) {
+      console.warn("[useMissions] Error en activación post-mint de referidos:", refErr);
+    }
+  }, [targetWallet, connectedAccount, creatorModels, serverData]);
+
   // 5.b Auto-verificación de Primera Venta On-Chain (Misión 9)
   useEffect(() => {
     const activeWallet = targetWallet || connectedAccount;
@@ -989,38 +1041,6 @@ export function useMissions({
             }
 
             completeMission(11, "¡Firma verificada exitosamente! +15 pts", { isDaily: true });
-
-            // Disparo desacoplado para activar el bono de referidos si existe un referrer guardado
-            try {
-              const pendingReferrer = localStorage.getItem("blockmaker_referrer");
-              if (
-                pendingReferrer &&
-                pendingReferrer.toLowerCase() !== connectedAccount.toLowerCase()
-              ) {
-                syncLeaderboardActivity({
-                  walletAddress: connectedAccount,
-                  type: "register_referral",
-                  referee: connectedAccount,
-                  referrer: pendingReferrer,
-                }).then((refRes) => {
-                  if (refRes?.success) {
-                    localStorage.removeItem("blockmaker_referrer");
-                    if (refRes?.updatedRefereePoints !== undefined) {
-                      setServerData((prev) => ({
-                        ...(prev || {}),
-                        points: refRes.updatedRefereePoints,
-                        referredBy: pendingReferrer.toLowerCase(),
-                      }));
-                    }
-                    toast.success("¡Bono de bienvenida por referido activado! +75 pts", {
-                      icon: "🎁",
-                    });
-                  }
-                });
-              }
-            } catch (refErr) {
-              console.warn("[useMissions] Error al procesar referido pendiente:", refErr);
-            }
           } catch (error) {
             console.warn("Firma de Daily Web3 Login cancelada:", error);
             toast.error("Firma cancelada o rechazada. Misión no completada.");

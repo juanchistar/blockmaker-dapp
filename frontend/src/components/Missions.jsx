@@ -161,26 +161,34 @@ export default function Missions({
                   {t("profile.referrals.title", { defaultValue: "Programa de Referidos" })}
                 </h3>
                 <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
-                  {t("profile.referrals.badge", { defaultValue: "+150 pts por invitado" })}
+                  {t("profile.referrals.badge", { defaultValue: "+150 pts por primer Mint (Máx. 15)" })}
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-gray-400 mt-1 leading-relaxed max-w-2xl">
                 {t("profile.referrals.desc", {
                   defaultValue:
-                    "Invita a otros creadores compartiendo tu enlace único. Ganas +150 pts cuando completen su primer Daily Web3 Login, y ellos reciben un bono de bienvenida de +75 pts.",
+                    "Invita a otros creadores compartiendo tu enlace único. Ganas +150 pts cuando tu invitado complete su primer Mint 3D en BlockMaker, y él recibe un bono de bienvenida de +75 pts.",
                 })}
               </p>
             </div>
           </div>
 
-          {/* Contador de referidos validados */}
+          {/* Contador de referidos validados con tope 15 */}
           <div className="sm:text-right shrink-0 bg-gray-900/90 border border-gray-800 rounded-xl p-3 sm:px-4 sm:py-2.5">
             <span className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold block">
-              {t("profile.referrals.validatedCount", { defaultValue: "Referidos Validados:" })}
+              {t("profile.referrals.validatedCount", { defaultValue: "Referidos Validados (Máx. 15):" })}
             </span>
-            <span className="text-xl sm:text-2xl font-black font-mono text-emerald-400">
-              {referralsCount || 0}
-            </span>
+            <div className="flex items-baseline sm:justify-end gap-1">
+              <span className="text-xl sm:text-2xl font-black font-mono text-emerald-400">
+                {Math.min(referralsCount || 0, 15)}
+              </span>
+              <span className="text-xs font-mono text-gray-500 font-bold">/ 15</span>
+            </div>
+            {referralsCount >= 15 && (
+              <span className="text-[10px] text-amber-400 font-medium block mt-0.5">
+                {t("profile.referrals.maxReachedNotice", { defaultValue: "Límite máximo alcanzado (15)" })}
+              </span>
+            )}
           </div>
         </div>
 

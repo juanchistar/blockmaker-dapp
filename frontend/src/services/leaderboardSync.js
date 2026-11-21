@@ -20,6 +20,7 @@ export async function syncLeaderboardActivity({
   purchasesCount,
   referee,
   referrer,
+  hasMinted,
 }) {
   if (!walletAddress) {
     console.warn("[LeaderboardSync] Se intentó sincronizar sin walletAddress.");
@@ -42,6 +43,7 @@ export async function syncLeaderboardActivity({
     purchasesCount: purchasesCount !== undefined ? Number(purchasesCount) : undefined,
     referee: referee ? referee.toLowerCase().trim() : undefined,
     referrer: referrer ? referrer.toLowerCase().trim() : undefined,
+    hasMinted: Boolean(hasMinted),
   };
 
   try {

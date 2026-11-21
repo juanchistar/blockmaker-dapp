@@ -493,6 +493,40 @@ export default function MintingView({
             points: 100,
             txHash: hash || null,
           });
+
+          // Disparo desacoplado para activar bono de referido tras confirmar el primer minteo
+          try {
+            if (localStorage.getItem("blockmaker_ref_used") !== "1") {
+              const pendingReferrer = localStorage.getItem("blockmaker_referrer");
+              if (
+                pendingReferrer &&
+                pendingReferrer.toLowerCase() !== address.toLowerCase()
+              ) {
+                syncLeaderboardActivity({
+                  walletAddress: address,
+                  type: "register_referral",
+                  referee: address,
+                  referrer: pendingReferrer,
+                  hasMinted: true,
+                  txHash: hash || null,
+                }).then((refRes) => {
+                  if (refRes?.success) {
+                    localStorage.removeItem("blockmaker_referrer");
+                    localStorage.setItem("blockmaker_ref_used", "1");
+                    toast.success(
+                      "¡Bono de bienvenida por referido activado por tu primer Mint! +75 pts",
+                      { icon: "🎁" }
+                    );
+                  } else if (refRes?.alreadyReferred) {
+                    localStorage.removeItem("blockmaker_referrer");
+                    localStorage.setItem("blockmaker_ref_used", "1");
+                  }
+                });
+              }
+            }
+          } catch (refErr) {
+            console.warn("[MintingView] Error al procesar referido post-mint:", refErr);
+          }
         }
       } else {
         setIsConfirmed(true);

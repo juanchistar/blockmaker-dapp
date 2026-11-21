@@ -143,7 +143,7 @@ export default async function handler(req, res) {
       // Consultar estado actual del invitado (referee)
       const { data: refereeData, error: refereeFetchErr } = await supabase
         .from("leaderboard")
-        .select("wallet_address, points, referred_by")
+        .select("wallet_address, points, mints_count, referred_by, completed_quests")
         .eq("wallet_address", referee)
         .maybeSingle();
 
@@ -152,7 +152,7 @@ export default async function handler(req, res) {
         return res.status(500).json({ error: refereeFetchErr.message });
       }
 
-      // Si el invitado ya tiene un referido registrado, no duplicar puntos
+      // 1. Si el invitado ya tiene un referido registrado, no duplicar puntos
       if (refereeData?.referred_by) {
         return res.status(200).json({
           success: false,
@@ -162,7 +162,17 @@ export default async function handler(req, res) {
         });
       }
 
-      // Consultar referente (referrer) - si no existe aún en la tabla, se inicializa desde 0
+      // 2. Exigir que el invitado tenga al menos 1 minteo registrado en BlockMaker
+      const refereeMints = Number(refereeData?.mints_count || 0);
+      const hasMintProof = Boolean(body.hasMinted || body.txHash);
+      if (refereeMints < 1 && !hasMintProof) {
+        return res.status(400).json({
+          error: "El usuario invitado debe completar al menos 1 minteo 3D en BlockMaker antes de activar el bono de referido.",
+          code: "MINT_REQUIRED",
+        });
+      }
+
+      // 3. Consultar referente (referrer) y validar tope máximo de 15 referidos
       const { data: referrerData, error: referrerFetchErr } = await supabase
         .from("leaderboard")
         .select("wallet_address, points, referrals_count")
@@ -173,7 +183,56 @@ export default async function handler(req, res) {
         console.warn("[Sync-Quest] Aviso al consultar referrer:", referrerFetchErr);
       }
 
-      // Actualizar invitado (+75 pts de bienvenida y referred_by = referrer)
+      const referrerCurrentCount = Number(referrerData?.referrals_count) || 0;
+      if (referrerCurrentCount >= 15) {
+        return res.status(400).json({
+          error: "El referente ha alcanzado el límite máximo permitido de 15 referidos validados.",
+          code: "MAX_REFERRALS_REACHED",
+        });
+      }
+
+      // 4. Límite de referidos por IP (máximo 2 por IP para prevenir sybil farming)
+      const rawIp =
+        req.headers["x-forwarded-for"] ||
+        req.headers["x-real-ip"] ||
+        req.socket?.remoteAddress ||
+        "";
+      const clientIp = String(rawIp).split(",")[0].trim();
+      const ipTag =
+        clientIp && clientIp !== "127.0.0.1" && clientIp !== "::1"
+          ? `ref_ip_${clientIp.replace(/[^a-zA-Z0-9_.-]/g, "_")}`
+          : null;
+
+      if (ipTag) {
+        try {
+          const { count: ipMatches, error: ipCheckErr } = await supabase
+            .from("leaderboard")
+            .select("wallet_address", { count: "exact", head: true })
+            .contains("completed_quests", [ipTag]);
+
+          if (!ipCheckErr && ipMatches !== null && ipMatches >= 2) {
+            return res.status(400).json({
+              error: "Se ha alcanzado el límite de 2 cuentas referidas desde la misma red IP.",
+              code: "IP_LIMIT_EXCEEDED",
+            });
+          }
+        } catch (e) {
+          console.warn("[Sync-Quest] No se pudo verificar límite por IP, continuando:", e);
+        }
+      }
+
+      // 5. Preparar completed_quests del invitado incluyendo el ipTag
+      const refereeQuestsSet = new Set(
+        Array.isArray(refereeData?.completed_quests)
+          ? refereeData.completed_quests.map(String)
+          : []
+      );
+      if (ipTag) {
+        refereeQuestsSet.add(ipTag);
+      }
+      refereeQuestsSet.add("referral_welcome_bonus");
+
+      // 6. Actualizar invitado (+75 pts de bienvenida y referred_by = referrer)
       const refereeCurrentPoints = Number(refereeData?.points) || 0;
       const updatedRefereePoints = refereeCurrentPoints + 75;
 
@@ -184,6 +243,7 @@ export default async function handler(req, res) {
             wallet_address: referee,
             points: updatedRefereePoints,
             referred_by: referrer,
+            completed_quests: Array.from(refereeQuestsSet),
             updated_at: new Date().toISOString(),
           },
           { onConflict: "wallet_address" }
@@ -194,9 +254,8 @@ export default async function handler(req, res) {
         return res.status(500).json({ error: updateRefereeErr.message });
       }
 
-      // Actualizar referente (+150 pts e incremento de referrals_count en +1)
+      // 7. Actualizar referente (+150 pts e incremento de referrals_count en +1)
       const referrerCurrentPoints = Number(referrerData?.points) || 0;
-      const referrerCurrentCount = Number(referrerData?.referrals_count) || 0;
       const updatedReferrerPoints = referrerCurrentPoints + 150;
       const updatedReferrerCount = referrerCurrentCount + 1;
 
@@ -217,7 +276,7 @@ export default async function handler(req, res) {
       }
 
       console.log(
-        `[Sync-Quest] 🎁 Referido registrado con éxito: ${referee} (invitado por ${referrer}) | +75 pts invitado | +150 pts referente`
+        `[Sync-Quest] 🎁 Referido validado con éxito (post-mint): ${referee} (invitado por ${referrer}) | IP: ${clientIp || "N/A"} | +75 pts invitado | +150 pts referente`
       );
 
       return res.status(200).json({
