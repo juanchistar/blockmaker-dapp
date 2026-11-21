@@ -1,6 +1,18 @@
-import React from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Trophy, Sparkles, Zap, CheckCircle2, Clock, Loader2 } from "lucide-react";
+import { useAccount } from "wagmi";
+import toast from "react-hot-toast";
+import {
+  Trophy,
+  Sparkles,
+  Zap,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Users,
+  Copy,
+  Check,
+} from "lucide-react";
 import { useMissions, getCategoryBadge } from "../hooks/useMissions";
 import { CONTRACT_ADDRESS } from "../config/contract";
 
@@ -17,6 +29,29 @@ export default function Missions({
   walletAddress = "",
 }) {
   const { t } = useTranslation();
+  const { address: connectedAddress } = useAccount();
+  const effectiveAddress = walletAddress || connectedAddress || "";
+  const referralLink = effectiveAddress
+    ? `https://app.blockmaker.xyz/?ref=${effectiveAddress.toLowerCase()}`
+    : "";
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyReferral = () => {
+    if (!referralLink) return;
+    try {
+      navigator.clipboard.writeText(referralLink);
+      setCopied(true);
+      toast.success(
+        t("profile.referrals.toastCopied", {
+          defaultValue: "Enlace de referido copiado al portapapeles.",
+        })
+      );
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Error al copiar enlace.");
+    }
+  };
+
   const {
     missions,
     totalPoints,
@@ -24,6 +59,8 @@ export default function Missions({
     progressPercentage,
     handleClaim,
     verifyingMissionId,
+    referralsCount,
+    referredBy,
   } = useMissions({
     creatorModels,
     allModels,
@@ -111,7 +148,90 @@ export default function Missions({
         </div>
       </div>
 
-      {/* 2. LISTA / GRID DE TARJETAS DE MISIONES ('Active Tasks & Quests') */}
+      {/* 2. PROGRAMA DE REFERIDOS (+150 PTS / +75 PTS) */}
+      <div className="rounded-2xl bg-gradient-to-br from-indigo-950/60 via-gray-900 to-gray-950 border border-indigo-500/25 p-5 sm:p-6 shadow-xl space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <span className="p-2.5 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 shadow-sm shrink-0">
+              <Users className="w-5 h-5 text-indigo-400" />
+            </span>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base sm:text-lg font-bold text-white">
+                  {t("profile.referrals.title", { defaultValue: "Programa de Referidos" })}
+                </h3>
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                  {t("profile.referrals.badge", { defaultValue: "+150 pts por invitado" })}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-gray-400 mt-1 leading-relaxed max-w-2xl">
+                {t("profile.referrals.desc", {
+                  defaultValue:
+                    "Invita a otros creadores compartiendo tu enlace único. Ganas +150 pts cuando completen su primer Daily Web3 Login, y ellos reciben un bono de bienvenida de +75 pts.",
+                })}
+              </p>
+            </div>
+          </div>
+
+          {/* Contador de referidos validados */}
+          <div className="sm:text-right shrink-0 bg-gray-900/90 border border-gray-800 rounded-xl p-3 sm:px-4 sm:py-2.5">
+            <span className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold block">
+              {t("profile.referrals.validatedCount", { defaultValue: "Referidos Validados:" })}
+            </span>
+            <span className="text-xl sm:text-2xl font-black font-mono text-emerald-400">
+              {referralsCount || 0}
+            </span>
+          </div>
+        </div>
+
+        {/* Input del enlace de referido y botón de copiar */}
+        <div className="pt-2 border-t border-gray-800/80">
+          <label className="block text-xs font-medium text-gray-400 mb-1.5">
+            {t("profile.referrals.yourLink", { defaultValue: "Tu Enlace Único de Referido:" })}
+          </label>
+          {effectiveAddress ? (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="flex-1 px-3.5 py-2.5 rounded-xl bg-gray-950 border border-gray-800 text-xs sm:text-sm font-mono text-indigo-300 truncate select-all">
+                {referralLink}
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyReferral}
+                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm shadow-md shadow-indigo-600/20 transition flex items-center justify-center gap-2 shrink-0"
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-300" />
+                    <span>{t("profile.referrals.copied", { defaultValue: "¡Copiado!" })}</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>{t("profile.referrals.copyLink", { defaultValue: "Copiar Enlace" })}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs text-amber-300/90 italic">
+              {t("profile.referrals.noWallet", {
+                defaultValue: "Conecta tu wallet para generar tu enlace de referido.",
+              })}
+            </p>
+          )}
+
+          {referredBy && (
+            <p className="text-[11px] text-gray-500 mt-2 font-mono">
+              {t("profile.referrals.referredBy", {
+                address: `${referredBy.slice(0, 6)}...${referredBy.slice(-4)}`,
+                defaultValue: `Invitado por: ${referredBy.slice(0, 6)}...${referredBy.slice(-4)}`,
+              })}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* 3. LISTA / GRID DE TARJETAS DE MISIONES ('Active Tasks & Quests') */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <h3 className="text-sm font-bold uppercase tracking-wider text-gray-400 flex items-center gap-2">

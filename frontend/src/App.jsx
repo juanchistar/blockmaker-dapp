@@ -30,6 +30,21 @@ export default function App() {
   useEffect(() => {
     document.title = t("page_title");
   }, [t, i18n.language]);
+
+  // Capturar enlace de referidos (?ref=0x...) en el inicio
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const ref = params.get("ref");
+      if (ref && /^0x[a-fA-F0-9]{40}$/.test(ref.trim())) {
+        const normalized = ref.trim().toLowerCase();
+        localStorage.setItem("blockmaker_referrer", normalized);
+      }
+    } catch (e) {
+      console.warn("[App] Error al procesar parámetro de referido ref:", e);
+    }
+  }, []);
   const [activeTab, setActiveTab] = useState("home");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Para usted");

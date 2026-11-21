@@ -119,6 +119,117 @@ export default async function handler(req, res) {
         : new Date().toISOString().slice(0, 10);
 
     // 3. Procesar según el tipo de actualización
+    if (type === "register_referral") {
+      const referee = (body.referee || normalizedAddress || "").trim().toLowerCase();
+      const referrer = (body.referrer || "").trim().toLowerCase();
+
+      // Validación básica de direcciones EVM
+      const evmRegex = /^0x[a-f0-9]{40}$/i;
+      if (!evmRegex.test(referee) || !evmRegex.test(referrer)) {
+        return res.status(400).json({
+          error: "Direcciones de wallet inválidas para registro de referido.",
+          code: "INVALID_ADDRESSES",
+        });
+      }
+
+      // Prevenir auto-referidos
+      if (referee === referrer) {
+        return res.status(400).json({
+          error: "No puedes auto-referirte.",
+          code: "SELF_REFERRAL_NOT_ALLOWED",
+        });
+      }
+
+      // Consultar estado actual del invitado (referee)
+      const { data: refereeData, error: refereeFetchErr } = await supabase
+        .from("leaderboard")
+        .select("wallet_address, points, referred_by")
+        .eq("wallet_address", referee)
+        .maybeSingle();
+
+      if (refereeFetchErr) {
+        console.error("[Sync-Quest] Error al consultar referee:", refereeFetchErr);
+        return res.status(500).json({ error: refereeFetchErr.message });
+      }
+
+      // Si el invitado ya tiene un referido registrado, no duplicar puntos
+      if (refereeData?.referred_by) {
+        return res.status(200).json({
+          success: false,
+          alreadyReferred: true,
+          message: "Este usuario ya cuenta con un referente registrado.",
+          currentPoints: Number(refereeData.points) || 0,
+        });
+      }
+
+      // Consultar referente (referrer) - si no existe aún en la tabla, se inicializa desde 0
+      const { data: referrerData, error: referrerFetchErr } = await supabase
+        .from("leaderboard")
+        .select("wallet_address, points, referrals_count")
+        .eq("wallet_address", referrer)
+        .maybeSingle();
+
+      if (referrerFetchErr && referrerFetchErr.code !== "PGRST116") {
+        console.warn("[Sync-Quest] Aviso al consultar referrer:", referrerFetchErr);
+      }
+
+      // Actualizar invitado (+75 pts de bienvenida y referred_by = referrer)
+      const refereeCurrentPoints = Number(refereeData?.points) || 0;
+      const updatedRefereePoints = refereeCurrentPoints + 75;
+
+      const { error: updateRefereeErr } = await supabase
+        .from("leaderboard")
+        .upsert(
+          {
+            wallet_address: referee,
+            points: updatedRefereePoints,
+            referred_by: referrer,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "wallet_address" }
+        );
+
+      if (updateRefereeErr) {
+        console.error("[Sync-Quest] Error al actualizar referee:", updateRefereeErr);
+        return res.status(500).json({ error: updateRefereeErr.message });
+      }
+
+      // Actualizar referente (+150 pts e incremento de referrals_count en +1)
+      const referrerCurrentPoints = Number(referrerData?.points) || 0;
+      const referrerCurrentCount = Number(referrerData?.referrals_count) || 0;
+      const updatedReferrerPoints = referrerCurrentPoints + 150;
+      const updatedReferrerCount = referrerCurrentCount + 1;
+
+      const { error: updateReferrerErr } = await supabase
+        .from("leaderboard")
+        .upsert(
+          {
+            wallet_address: referrer,
+            points: updatedReferrerPoints,
+            referrals_count: updatedReferrerCount,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "wallet_address" }
+        );
+
+      if (updateReferrerErr) {
+        console.warn("[Sync-Quest] Error al acreditar puntos al referrer:", updateReferrerErr);
+      }
+
+      console.log(
+        `[Sync-Quest] 🎁 Referido registrado con éxito: ${referee} (invitado por ${referrer}) | +75 pts invitado | +150 pts referente`
+      );
+
+      return res.status(200).json({
+        success: true,
+        referee,
+        referrer,
+        updatedRefereePoints,
+        updatedReferrerPoints,
+        referralsCount: updatedReferrerCount,
+      });
+    }
+
     if (type === "daily_quest" || body.isDaily) {
       // Misiones diarias (Check-in diario id: 8 y Web3 Login diario id: 11):
       // Acumulan puntos diariamente (+25 pts / +15 pts) sobre el total de la wallet.

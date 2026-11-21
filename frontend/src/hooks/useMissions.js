@@ -343,7 +343,7 @@ export function useMissions({
       try {
         const { data, error } = await supabase
           .from("leaderboard")
-          .select("wallet_address, points, mints_count, purchases_count, completed_quests")
+          .select("wallet_address, points, mints_count, purchases_count, completed_quests, referrals_count, referred_by")
           .eq("wallet_address", targetWallet)
           .maybeSingle();
 
@@ -363,6 +363,8 @@ export function useMissions({
             mintsCount: Number(data.mints_count) || 0,
             purchasesCount: Number(data.purchases_count) || 0,
             completedQuests: completedQuestsArray,
+            referralsCount: Number(data.referrals_count) || 0,
+            referredBy: data.referred_by || null,
           });
 
           // Si Supabase contiene misiones completadas no marcadas localmente, sincronizarlas
@@ -987,6 +989,38 @@ export function useMissions({
             }
 
             completeMission(11, "¡Firma verificada exitosamente! +15 pts", { isDaily: true });
+
+            // Disparo desacoplado para activar el bono de referidos si existe un referrer guardado
+            try {
+              const pendingReferrer = localStorage.getItem("blockmaker_referrer");
+              if (
+                pendingReferrer &&
+                pendingReferrer.toLowerCase() !== connectedAccount.toLowerCase()
+              ) {
+                syncLeaderboardActivity({
+                  walletAddress: connectedAccount,
+                  type: "register_referral",
+                  referee: connectedAccount,
+                  referrer: pendingReferrer,
+                }).then((refRes) => {
+                  if (refRes?.success) {
+                    localStorage.removeItem("blockmaker_referrer");
+                    if (refRes?.updatedRefereePoints !== undefined) {
+                      setServerData((prev) => ({
+                        ...(prev || {}),
+                        points: refRes.updatedRefereePoints,
+                        referredBy: pendingReferrer.toLowerCase(),
+                      }));
+                    }
+                    toast.success("¡Bono de bienvenida por referido activado! +75 pts", {
+                      icon: "🎁",
+                    });
+                  }
+                });
+              }
+            } catch (refErr) {
+              console.warn("[useMissions] Error al procesar referido pendiente:", refErr);
+            }
           } catch (error) {
             console.warn("Firma de Daily Web3 Login cancelada:", error);
             toast.error("Firma cancelada o rechazada. Misión no completada.");
@@ -1126,6 +1160,8 @@ export function useMissions({
     inspectedCount,
     maxDownloadsCount,
     isValidatingOnChain,
+    referralsCount: serverData?.referralsCount || 0,
+    referredBy: serverData?.referredBy || null,
   };
 }
 

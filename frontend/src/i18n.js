@@ -283,6 +283,18 @@ const resources = {
         emptyCatalogTitle: "Este creador aún no ha subido modelos.",
         emptyCatalogDesc: "La wallet {{address}} todavía no registra diseños 3D activos en el catálogo.",
         exploreOtherModels: "Explorar otros modelos",
+        referrals: {
+          title: "Programa de Referidos",
+          badge: "+150 pts por invitado",
+          desc: "Invita a otros creadores compartiendo tu enlace único. Ganas +150 pts cuando completen su primer Daily Web3 Login, y ellos reciben un bono de bienvenida de +75 pts.",
+          yourLink: "Tu Enlace Único de Referido:",
+          copyLink: "Copiar Enlace",
+          copied: "¡Copiado!",
+          validatedCount: "Referidos Validados:",
+          noWallet: "Conecta tu wallet para generar tu enlace de referido.",
+          toastCopied: "Enlace de referido copiado al portapapeles.",
+          referredBy: "Invitado por: {{address}}",
+        },
         missions: {
           categories: {
             "Actividad Diaria": "Actividad Diaria",
@@ -716,6 +728,18 @@ const resources = {
         emptyCatalogTitle: "This creator hasn't uploaded any models yet.",
         emptyCatalogDesc: "Wallet {{address}} has no active 3D designs in the catalog yet.",
         exploreOtherModels: "Explore other models",
+        referrals: {
+          title: "Referral Program",
+          badge: "+150 pts per referral",
+          desc: "Invite fellow creators with your unique link. You earn +150 pts when they complete their first Daily Web3 Login, and they receive a +75 pts welcome bonus.",
+          yourLink: "Your Unique Referral Link:",
+          copyLink: "Copy Link",
+          copied: "Copied!",
+          validatedCount: "Validated Referrals:",
+          noWallet: "Connect your wallet to generate your referral link.",
+          toastCopied: "Referral link copied to clipboard.",
+          referredBy: "Referred by: {{address}}",
+        },
         missions: {
           categories: {
             "Actividad Diaria": "Daily Activity",
