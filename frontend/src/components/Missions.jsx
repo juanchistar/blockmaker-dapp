@@ -320,6 +320,14 @@ export default function Missions({
                   <h4 className="text-sm font-semibold text-white leading-snug">
                     {titleText}
                   </h4>
+
+                  {mission.description && (
+                    <p className="text-xs text-gray-400 leading-snug">
+                      {t(`profile.missions.descriptions.${mission.id}`, {
+                        defaultValue: mission.description,
+                      })}
+                    </p>
+                  )}
                 </div>
 
                 {/* Botón de Estado / Acción interactiva */}

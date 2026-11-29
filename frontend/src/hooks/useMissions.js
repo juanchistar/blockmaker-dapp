@@ -82,6 +82,17 @@ export const INITIAL_MISSIONS = [
     status: "Pendiente",
   },
   {
+    id: 16,
+    categoryKey: "profile.missions.categories.onboarding",
+    titleKey: "profile.missions.onboarding.paymaker",
+    category: "Onboarding",
+    title: "Conocé PayMaker",
+    description: "Visita el gateway de cobros on-chain en USDC del ecosistema BlockMaker (https://pay.blockmaker.xyz)",
+    points: 50,
+    isCompleted: false,
+    status: "Pendiente",
+  },
+  {
     id: 13,
     categoryKey: "profile.missions.categories.onboarding",
     titleKey: "profile.missions.onboarding.creator_profile",
@@ -265,6 +276,7 @@ function loadMissionsForWallet(walletAddress) {
                   points: im.points,
                   categoryKey: im.categoryKey || m.categoryKey,
                   titleKey: im.titleKey || m.titleKey,
+                  description: im.description || m.description,
                   status:
                     m.id === 6 && !m.isCompleted ? "Pendiente" : m.status,
                 }
@@ -1071,6 +1083,24 @@ export function useMissions({
           window.open("https://startale.com/en", "_blank", "noopener,noreferrer");
           setTimeout(() => {
             completeMission(15, "¡Misión de Startale completada! +50 pts");
+            setVerifyingMissionId(null);
+          }, 5000);
+          break;
+        }
+
+        case 16: {
+          // 'Conocé PayMaker' / 'Explore PayMaker'
+          setVerifyingMissionId(16);
+          toast("Abriendo la landing oficial de PayMaker... (5s)", {
+            icon: "💳",
+          });
+          window.open(
+            "https://pay.blockmaker.xyz",
+            "_blank",
+            "noopener,noreferrer"
+          );
+          setTimeout(() => {
+            completeMission(16, "¡Portal de PayMaker explorado! +50 pts");
             setVerifyingMissionId(null);
           }, 5000);
           break;

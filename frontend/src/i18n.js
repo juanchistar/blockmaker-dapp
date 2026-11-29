@@ -327,6 +327,7 @@ const resources = {
             13: "Completar tu Perfil de Creador",
             14: "Agregar 5 modelos a Favoritos",
             15: "Explorar Startale Labs",
+            16: "Conocé PayMaker",
           },
           status: {
             completed: "Completada",
@@ -346,7 +347,11 @@ const resources = {
             faucet: "Visitar el Faucet de Minato",
             soneium_portal: "Explorar el Portal de Soneium",
             startale: "Explorar Startale Labs",
+            paymaker: "Conocé PayMaker",
             creator_profile: "Completar tu Perfil de Creador",
+          },
+          descriptions: {
+            16: "Visita el gateway de cobros on-chain en USDC del ecosistema BlockMaker (https://pay.blockmaker.xyz)",
           },
           interaction_3d: {
             inspect: "Inspeccionar 3 modelos en el Visor 3D",
@@ -773,6 +778,7 @@ const resources = {
             13: "Complete your Creator Profile",
             14: "Add 5 models to your Favorites",
             15: "Explore Startale Labs",
+            16: "Explore PayMaker",
           },
           status: {
             completed: "Completed",
@@ -792,7 +798,11 @@ const resources = {
             faucet: "Visit the Minato Faucet",
             soneium_portal: "Explore the Soneium Portal",
             startale: "Explore Startale Labs",
+            paymaker: "Explore PayMaker",
             creator_profile: "Complete your Creator Profile",
+          },
+          descriptions: {
+            16: "Visit the on-chain USDC payment gateway of the BlockMaker ecosystem (https://pay.blockmaker.xyz)",
           },
           interaction_3d: {
             inspect: "Inspect 3 models in the 3D Viewer",
