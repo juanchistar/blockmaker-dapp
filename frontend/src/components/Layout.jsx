@@ -212,14 +212,66 @@ export default function Layout({
                 e.preventDefault();
                 handleNavClick("home");
               }}
-              className="flex items-center py-1 focus:outline-none group"
+              className="flex shrink-0 items-center gap-2.5 sm:gap-3 py-1 font-bold tracking-tight text-white focus:outline-none"
               title="Ir al Inicio de BlockMaker"
             >
               <img
-                src="/logo-blockmaker.png"
+                src="/logo.png"
                 alt="BlockMaker - Decentralized 3D Marketplace"
-                className="h-14 sm:h-16 w-auto max-w-[240px] sm:max-w-[270px] object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                className="h-9 sm:h-10 w-auto shrink-0 object-contain"
               />
+              <span className="relative inline-flex items-baseline text-xl sm:text-2xl leading-none tracking-tight text-white">
+                {/* "Block": blanco #FFFFFF con barrido de luz coordinado hacia "Maker" */}
+                <span className="relative inline-block overflow-hidden">
+                  <span className="relative z-10 inline-block whitespace-nowrap text-white">
+                    Block
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="animate-bm-block-sweep pointer-events-none absolute inset-0 z-20 inline-block select-none whitespace-nowrap bg-clip-text text-transparent"
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(110deg, transparent 0%, transparent 36%, rgba(56,189,248,0.85) 46%, rgba(255,255,255,1) 50%, rgba(168,85,247,0.8) 54%, transparent 64%, transparent 100%)",
+                      backgroundSize: "220% 100%",
+                      WebkitTextFillColor: "transparent",
+                    }}
+                  >
+                    Block
+                  </span>
+                </span>
+
+                {/* "Maker": base blanca #FFFFFF + relleno progresivo del degradado + destello en la "r" */}
+                <span className="relative inline-block overflow-hidden">
+                  <span className="relative z-10 inline-block whitespace-nowrap text-white">
+                    Maker
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="animate-bm-maker-fill pointer-events-none absolute inset-0 z-20 inline-block select-none whitespace-nowrap bg-clip-text text-transparent"
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(90deg, #a855f7 0%, #c084fc 30%, #38bdf8 68%, #2dd4bf 100%)",
+                      WebkitTextFillColor: "transparent",
+                    }}
+                  >
+                    Maker
+                  </span>
+                </span>
+
+                {/* Destello estelar al terminar el barrido en la letra "r" */}
+                <span
+                  aria-hidden="true"
+                  className="animate-bm-maker-sparkle pointer-events-none absolute -right-4 -top-2 z-30 flex h-6 w-6 items-center justify-center select-none"
+                >
+                  <span className="absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.95)_0%,rgba(168,85,247,0.5)_50%,transparent_75%)] blur-[2px]" />
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="relative h-5 w-5 fill-white drop-shadow-[0_0_8px_rgba(56,189,248,1)]"
+                  >
+                    <path d="M12 0.5L14.8 9.2L23.5 12L14.8 14.8L12 23.5L9.2 14.8L0.5 12L9.2 9.2L12 0.5Z" />
+                  </svg>
+                </span>
+              </span>
             </a>
           </div>
 

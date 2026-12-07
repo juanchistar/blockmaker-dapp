@@ -16,3 +16,79 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@keyframes bm-block-sweep {
+  0% {
+    background-position: 120% 0%;
+    opacity: 0;
+  }
+  1.6% {
+    opacity: 1;
+  }
+  11.7% {
+    opacity: 1;
+  }
+  13.3%,
+  100% {
+    background-position: -20% 0%;
+    opacity: 0;
+  }
+}
+
+@keyframes bm-maker-fill {
+  0%,
+  11.4% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 1;
+    filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.3)) brightness(1);
+  }
+  24.8% {
+    clip-path: inset(0 0% 0 0);
+    opacity: 1;
+    filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.75)) brightness(1.25);
+  }
+  32.9% {
+    clip-path: inset(0 0% 0 0);
+    opacity: 1;
+    filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.55)) brightness(1.12);
+  }
+  48.3%,
+  100% {
+    clip-path: inset(0 0% 0 0);
+    opacity: 0;
+    filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.1)) brightness(1);
+  }
+}
+
+@keyframes bm-maker-sparkle {
+  0%,
+  23.8% {
+    opacity: 0;
+    transform: scale(0) rotate(-15deg);
+  }
+  27.6% {
+    opacity: 1;
+    transform: scale(1.35) rotate(25deg);
+  }
+  33.3% {
+    opacity: 0.95;
+    transform: scale(0.95) rotate(65deg);
+  }
+  39.3%,
+  100% {
+    opacity: 0;
+    transform: scale(0) rotate(90deg);
+  }
+}
+
+.animate-bm-block-sweep {
+  animation: bm-block-sweep 4.2s linear infinite;
+}
+
+.animate-bm-maker-fill {
+  animation: bm-maker-fill 4.2s linear infinite;
+}
+
+.animate-bm-maker-sparkle {
+  animation: bm-maker-sparkle 4.2s ease-out infinite;
+}
