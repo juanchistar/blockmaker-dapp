@@ -32,6 +32,7 @@ import {
   switchToSoneiumMinato,
   SONEIUM_MINATO_CHAIN_ID,
 } from "../utils/networkSwitch";
+import SoneiumLogoMini3D from "./SoneiumLogoMini3D";
 
 const NAV_ITEMS = [
   { id: "home", labelKey: "nav.home", descKey: "nav.homeDesc", icon: Home },
@@ -258,19 +259,8 @@ export default function Layout({
                   </span>
                 </span>
 
-                {/* Destello estelar al terminar el barrido en la letra "r" */}
-                <span
-                  aria-hidden="true"
-                  className="animate-bm-maker-sparkle pointer-events-none absolute -right-4 -top-2 z-30 flex h-6 w-6 items-center justify-center select-none"
-                >
-                  <span className="absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.95)_0%,rgba(168,85,247,0.5)_50%,transparent_75%)] blur-[2px]" />
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="relative h-5 w-5 fill-white drop-shadow-[0_0_8px_rgba(56,189,248,1)]"
-                  >
-                    <path d="M12 0.5L14.8 9.2L23.5 12L14.8 14.8L12 23.5L9.2 14.8L0.5 12L9.2 9.2L12 0.5Z" />
-                  </svg>
-                </span>
+                {/* Logo oficial de Soneium en 3D girando junto a "Maker" */}
+                <SoneiumLogoMini3D className="ml-1.5 self-center" />
               </span>
             </a>
           </div>

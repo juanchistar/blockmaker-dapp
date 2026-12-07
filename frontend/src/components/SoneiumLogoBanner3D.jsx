@@ -6,7 +6,7 @@ import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 let cachedSoneiumGeometry = null;
 let pendingLoadPromise = null;
 
-async function getOrLoadSoneiumGeometry() {
+export async function getOrLoadSoneiumGeometry() {
   if (cachedSoneiumGeometry) {
     return cachedSoneiumGeometry;
   }
