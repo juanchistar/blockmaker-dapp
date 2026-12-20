@@ -1,40 +1,75 @@
 /**
  * Vercel Serverless Function: /api/pinata-token
  *
- * Genera un token JWT temporal de un solo uso o de permisos restringidos
- * para la subida de archivos 3D y metadatos a Pinata IPFS, protegiendo
- * la clave maestra en el servidor y evitando exponer credenciales en el cliente.
+ * Genera una Scoped Key temporal de Pinata con permisos mínimos exclusivos
+ * de pinning (`pinFileToIPFS`, `pinJSONToIPFS`) y límite de usos (`maxUses`).
+ * Nunca expone ni devuelve el JWT maestro del servidor al cliente.
  */
 
-export default async function handler(req, res) {
-  // Configuración de encabezados CORS
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+const ALLOWED_ORIGINS = new Set([
+  "https://app.blockmaker.xyz",
+  "https://blockmaker.xyz",
+  "http://localhost:5173",
+  "http://localhost:4173",
+]);
 
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
+function isAllowedOrigin(req) {
+  const origin = req.headers?.origin;
+  const vercelUrl = process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : null;
+
+  if (!origin) {
+    // Allow same-origin requests where browsers may omit Origin on GET
+    const fetchSite = req.headers?.["sec-fetch-site"];
+    return !fetchSite || fetchSite === "same-origin" || fetchSite === "none";
   }
 
-  // Variable de entorno privada de servidor (NO expuesta a Vite ni al frontend)
-  const masterJwt = process.env.PINATA_JWT || process.env.VITE_PINATA_JWT;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  if (vercelUrl && origin === vercelUrl) return true;
+  return false;
+}
 
-  if (!masterJwt || masterJwt.trim() === "") {
+export default async function handler(req, res) {
+  const origin = req.headers?.origin;
+  if (origin && isAllowedOrigin(req)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+
+  if (req.method === "OPTIONS") {
+    return isAllowedOrigin(req)
+      ? res.status(200).end()
+      : res.status(403).end();
+  }
+
+  if (req.method !== "GET" && req.method !== "POST") {
+    return res.status(405).json({ error: "Method not allowed." });
+  }
+
+  if (!isAllowedOrigin(req)) {
+    return res.status(403).json({ error: "Origin not allowed." });
+  }
+
+  // Variable estrictamente privada de servidor (sin fallback a VITE_*)
+  const masterJwt = (process.env.PINATA_JWT || "").trim();
+
+  if (!masterJwt) {
     return res.status(500).json({
-      error:
-        "PINATA_JWT no está configurada en las variables de entorno privadas de Vercel. Configúrala en Settings > Environment Variables.",
+      error: "PINATA_JWT is not configured on the server.",
     });
   }
 
   try {
-    // 1. Intentar generar una Scoped Key temporal de Pinata con permisos exclusivos de pinning
     const pinataRes = await fetch(
       "https://api.pinata.cloud/users/generateApiKey",
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${masterJwt.trim()}`,
+          Authorization: `Bearer ${masterJwt}`,
         },
         body: JSON.stringify({
           keyName: `BlockMaker_Session_${Date.now()}`,
@@ -51,23 +86,26 @@ export default async function handler(req, res) {
       }
     );
 
-    if (pinataRes.ok) {
-      const data = await pinataRes.json();
-      return res.status(200).json({
-        token: data.JWT,
-        isTemporary: true,
+    if (!pinataRes.ok) {
+      return res.status(502).json({
+        error: "Unable to generate a temporary Pinata upload token.",
       });
     }
 
-    // 2. Si la cuenta de Pinata no tiene habilitado el endpoint de sub-keys,
-    // se retorna el token del servidor para no bloquear el flujo de subida
+    const data = await pinataRes.json();
+    if (!data?.JWT) {
+      return res.status(502).json({
+        error: "Pinata did not return a temporary token.",
+      });
+    }
+
     return res.status(200).json({
-      token: masterJwt.trim(),
-      isTemporary: false,
+      token: data.JWT,
+      isTemporary: true,
     });
-  } catch (err) {
-    return res.status(500).json({
-      error: "Error al comunicarse con Pinata IPFS: " + err.message,
+  } catch {
+    return res.status(502).json({
+      error: "Error communicating with Pinata IPFS.",
     });
   }
 }

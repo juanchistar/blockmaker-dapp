@@ -24,3 +24,6 @@ frontend/build/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local generated test images
+Gemini_Generated_Image_*.jfif

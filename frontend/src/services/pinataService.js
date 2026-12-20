@@ -250,16 +250,18 @@ export async function getOrFetchPinataToken() {
     );
   }
 
-  // 2. Fallback local de desarrollo
-  const localJwt = import.meta.env.VITE_PINATA_JWT;
-  if (
-    localJwt &&
-    localJwt.trim() !== "" &&
-    localJwt !== "pega_aqui_tu_jwt_de_pinata"
-  ) {
-    cachedPinataToken = localJwt.trim();
-    tokenExpiresAt = Date.now() + 10 * 60 * 1000;
-    return cachedPinataToken;
+  // 2. Fallback local SOLO en desarrollo (nunca en build de producción)
+  if (import.meta.env.DEV) {
+    const localJwt = import.meta.env.VITE_PINATA_JWT;
+    if (
+      localJwt &&
+      localJwt.trim() !== "" &&
+      localJwt !== "pega_aqui_tu_jwt_de_pinata"
+    ) {
+      cachedPinataToken = localJwt.trim();
+      tokenExpiresAt = Date.now() + 10 * 60 * 1000;
+      return cachedPinataToken;
+    }
   }
 
   throw new Error(
