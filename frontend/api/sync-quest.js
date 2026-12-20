@@ -64,6 +64,8 @@ function isAllowedOrigin(req) {
   return false;
 }
 
+const NON_ONCHAIN_ACTIONS = new Set(["quest", "daily_quest", "batch_sync"]);
+
 async function verifyWalletAuth({ walletAddress, signature, message, timestamp, action }) {
   if (!walletAddress || !isAddress(walletAddress)) {
     return { ok: false, error: "Invalid wallet address." };
@@ -84,10 +86,15 @@ async function verifyWalletAuth({ walletAddress, signature, message, timestamp, 
 
   const normalizedWallet = walletAddress.toLowerCase();
   const lowerMsg = message.toLowerCase();
+  const normalizedAction = String(action).toLowerCase();
+  const actionMatches =
+    lowerMsg.includes(normalizedAction) ||
+    (NON_ONCHAIN_ACTIONS.has(normalizedAction) && lowerMsg.includes("action: quest_sync"));
+
   if (
     !lowerMsg.includes(normalizedWallet) ||
     !message.includes(String(ts)) ||
-    !lowerMsg.includes(String(action).toLowerCase())
+    !actionMatches
   ) {
     return { ok: false, error: "Signed message does not match request parameters." };
   }

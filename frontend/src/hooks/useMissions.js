@@ -14,7 +14,12 @@ import {
   getCreatorMaxDownloads,
   checkCreatorOnChainSales,
 } from "../services/questsTracker";
-import { syncLeaderboardActivity, debouncedSyncQuests } from "../services/leaderboardSync";
+import {
+  syncLeaderboardActivity,
+  debouncedSyncQuests,
+  buildQuestSyncMessage,
+  clearLeaderboardAuthCache,
+} from "../services/leaderboardSync";
 import { supabase, isSupabaseConfigured } from "../services/supabaseClient";
 
 export const INITIAL_MISSIONS = [
@@ -327,6 +332,11 @@ export function useMissions({
 
   const targetWallet = (walletAddress || connectedAccount || "").toLowerCase();
 
+  // Invalidar caché de firma EIP-191 inmediatamente al cambiar o desconectar la wallet
+  useEffect(() => {
+    clearLeaderboardAuthCache();
+  }, [targetWallet, isConnected]);
+
   // Estado del perfil oficial sincronizado desde Supabase public.leaderboard
   const [serverData, setServerData] = useState(null);
   const [isLoadingServerData, setIsLoadingServerData] = useState(false);
@@ -551,12 +561,11 @@ export function useMissions({
             walletAddress: activeWallet,
             type: "daily_quest",
             questId: id,
-            points: target.points,
             isDaily: true,
             date: getDailyDateString(),
-            completedQuestIds: updated.filter((m) => m.isCompleted).map((m) => String(m.id)),
-            mintsCount: Math.max(creatorModels?.length || 0, serverData?.mintsCount || 0),
-            purchasesCount: serverData?.purchasesCount || 0,
+            signature: options?.signature,
+            message: options?.message,
+            timestamp: options?.timestamp,
           }).then((res) => {
             if (res?.updatedPoints !== undefined) {
               setServerData((prev) => ({
@@ -1024,24 +1033,25 @@ export function useMissions({
           }
 
           const todayIso = getDailyDateString();
-          const dynamicMessage = `BlockMaker Daily Login - ${todayIso}`;
+          const loginTimestamp = Date.now();
+          const dynamicMessage = buildQuestSyncMessage(
+            connectedAccount,
+            loginTimestamp,
+            `Daily Login: ${todayIso}`
+          );
 
           try {
             toast("Firma el mensaje en tu billetera para verificar...", {
               icon: "✍️",
             });
 
+            let loginSignature;
             if (signMessageAsync) {
-              await signMessageAsync({ message: dynamicMessage });
+              loginSignature = await signMessageAsync({ message: dynamicMessage });
             } else if (typeof window !== "undefined" && window.ethereum) {
-              const msgHex = `0x${Array.from(
-                new TextEncoder().encode(dynamicMessage)
-              )
-                .map((b) => b.toString(16).padStart(2, "0"))
-                .join("")}`;
-              await window.ethereum.request({
+              loginSignature = await window.ethereum.request({
                 method: "personal_sign",
-                params: [msgHex, connectedAccount],
+                params: [dynamicMessage, connectedAccount],
               });
             }
 
@@ -1052,7 +1062,12 @@ export function useMissions({
               console.error("Error al guardar fecha de Web3 login:", e);
             }
 
-            completeMission(11, "¡Firma verificada exitosamente! +15 pts", { isDaily: true });
+            completeMission(11, "¡Firma verificada exitosamente! +15 pts", {
+              isDaily: true,
+              signature: loginSignature,
+              message: dynamicMessage,
+              timestamp: loginTimestamp,
+            });
           } catch (error) {
             console.warn("Firma de Daily Web3 Login cancelada:", error);
             toast.error("Firma cancelada o rechazada. Misión no completada.");
