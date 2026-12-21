@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useAccount, usePublicClient, useSignMessage } from "wagmi";
 import toast from "react-hot-toast";
 import {
@@ -19,6 +19,7 @@ import {
   debouncedSyncQuests,
   buildQuestSyncMessage,
   clearLeaderboardAuthCache,
+  hasCachedQuestSessionAuth,
 } from "../services/leaderboardSync";
 import { supabase, isSupabaseConfigured } from "../services/supabaseClient";
 
@@ -331,11 +332,28 @@ export function useMissions({
   const [verifyingMissionId, setVerifyingMissionId] = useState(null);
 
   const targetWallet = (walletAddress || connectedAccount || "").toLowerCase();
+  const prevConnectedRef = useRef({
+    wallet: connectedAccount ? connectedAccount.toLowerCase() : "",
+    isConnected: Boolean(isConnected),
+  });
 
-  // Invalidar caché de firma EIP-191 inmediatamente al cambiar o desconectar la wallet
+  // Invalidar caché de firma EIP-191 solo al desconectar o cambiar a otra wallet (no al montar el perfil)
   useEffect(() => {
-    clearLeaderboardAuthCache();
-  }, [targetWallet, isConnected]);
+    const currentWallet = connectedAccount ? connectedAccount.toLowerCase() : "";
+    const prev = prevConnectedRef.current;
+
+    const disconnected = prev.isConnected && !isConnected;
+    const switchedWallet = prev.wallet && currentWallet && prev.wallet !== currentWallet;
+
+    if (disconnected || switchedWallet) {
+      clearLeaderboardAuthCache();
+    }
+
+    prevConnectedRef.current = {
+      wallet: currentWallet,
+      isConnected: Boolean(isConnected),
+    };
+  }, [connectedAccount, isConnected]);
 
   // Estado del perfil oficial sincronizado desde Supabase public.leaderboard
   const [serverData, setServerData] = useState(null);
@@ -410,7 +428,13 @@ export function useMissions({
           const needsCheckinReconcile = isCheckinDoneToday && !serverCompletedSet.has(checkinDailyToken);
           const needsWeb3LoginReconcile = isWeb3LoginDoneToday && !serverCompletedSet.has(web3LoginDailyToken);
 
-          if (needsCheckinReconcile || needsWeb3LoginReconcile) {
+          const canReconcileSilently =
+            isConnected &&
+            connectedAccount &&
+            connectedAccount.toLowerCase() === targetWallet &&
+            hasCachedQuestSessionAuth(targetWallet);
+
+          if ((needsCheckinReconcile || needsWeb3LoginReconcile) && canReconcileSilently) {
             (async () => {
               let updatedPts = Number(data.points) || 0;
               let currentQuests = Array.from(serverCompletedSet);
@@ -426,6 +450,7 @@ export function useMissions({
                   completedQuestIds: currentQuests,
                   mintsCount: Math.max(creatorModels?.length || 0, Number(data.mints_count) || 0),
                   purchasesCount: Number(data.purchases_count) || 0,
+                  background: true,
                 });
                 if (res?.updatedPoints !== undefined) {
                   updatedPts = res.updatedPoints;
@@ -444,6 +469,7 @@ export function useMissions({
                   completedQuestIds: currentQuests,
                   mintsCount: Math.max(creatorModels?.length || 0, Number(data.mints_count) || 0),
                   purchasesCount: Number(data.purchases_count) || 0,
+                  background: true,
                 });
                 if (res?.updatedPoints !== undefined) {
                   updatedPts = res.updatedPoints;
@@ -510,7 +536,7 @@ export function useMissions({
 
   // Helper interno para sincronizar misiones agrupadas con Supabase
   const syncQuestsBatchWithSupabase = useCallback(
-    (wallet, missionsList) => {
+    (wallet, missionsList, options = {}) => {
       if (!wallet || !Array.isArray(missionsList)) return;
       const completed = missionsList.filter((m) => m.isCompleted);
       if (completed.length === 0) return;
@@ -531,6 +557,7 @@ export function useMissions({
         completedQuestIds,
         mintsCount,
         purchasesCount,
+        background: Boolean(options?.background),
       });
     },
     [creatorModels, serverData]
@@ -577,7 +604,9 @@ export function useMissions({
           });
         } else if (activeWallet) {
           // Sincronizar estado completo de quests en Supabase de forma agrupada
-          syncQuestsBatchWithSupabase(activeWallet, updated);
+          syncQuestsBatchWithSupabase(activeWallet, updated, {
+            background: Boolean(options?.background),
+          });
         }
 
         if (customToast) {
@@ -595,19 +624,14 @@ export function useMissions({
     [targetWallet, connectedAccount, syncQuestsBatchWithSupabase, creatorModels, serverData]
   );
 
-  // 2. Al cambiar la wallet conectada o el objetivo, recargar el progreso específico de esa wallet
+  // 2. Al cambiar la wallet conectada o el objetivo, recargar el progreso local (solo lectura, sin disparar firma EIP-191)
   useEffect(() => {
     const activeWallet = targetWallet || connectedAccount;
     const updatedMissions = loadMissionsForWallet(activeWallet);
     setMissions(updatedMissions);
     setInspectedCount(getInspectedModels(activeWallet).length);
     setMaxDownloadsCount(getCreatorMaxDownloads(activeWallet, creatorModels));
-
-    // Sincronizar de forma agrupada y debounced todas las misiones completadas en un solo upsert
-    if (activeWallet && Array.isArray(updatedMissions)) {
-      syncQuestsBatchWithSupabase(activeWallet, updatedMissions);
-    }
-  }, [targetWallet, connectedAccount, syncQuestsBatchWithSupabase, creatorModels]);
+  }, [targetWallet, connectedAccount, creatorModels]);
 
   // 3. Escuchar eventos de interacción 3D, descargas y favoritos en tiempo real
   useEffect(() => {
@@ -639,7 +663,9 @@ export function useMissions({
         if (Array.isArray(savedList) && savedList.length >= 5) {
           const favMission = missions.find((m) => m.id === 14);
           if (favMission && !favMission.isCompleted) {
-            completeMission(14, "¡Misión de favoritos completada (5 modelos guardados)! +40 pts");
+            completeMission(14, "¡Misión de favoritos completada (5 modelos guardados)! +40 pts", {
+              background: true,
+            });
           }
         }
       } catch {}
@@ -668,7 +694,9 @@ export function useMissions({
     if (creatorModels && creatorModels.length > 0) {
       const mintMission = missions.find((m) => m.id === 3);
       if (mintMission && !mintMission.isCompleted) {
-        completeMission(3, "¡Primer modelo acuñado en Soneium Minato! +100 pts");
+        completeMission(3, "¡Primer modelo acuñado en Soneium Minato! +100 pts", {
+          background: true,
+        });
       }
     }
   }, [creatorModels, missions, completeMission]);
@@ -745,7 +773,8 @@ export function useMissions({
           if (isMounted && res?.hasSales) {
             completeMission(
               9,
-              "¡Primera venta on-chain verificada en Soneium Minato! +500 pts"
+              "¡Primera venta on-chain verificada en Soneium Minato! +500 pts",
+              { background: true }
             );
           }
         })
