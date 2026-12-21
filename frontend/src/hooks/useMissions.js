@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useAccount, usePublicClient, useSignMessage } from "wagmi";
 import toast from "react-hot-toast";
+import i18n from "../i18n";
 import {
   CONTRACT_ADDRESS,
   DESIGN_REGISTRY_ABI,
@@ -94,6 +95,17 @@ export const INITIAL_MISSIONS = [
     category: "Onboarding",
     title: "Conocé PayMaker",
     description: "Visita el gateway de cobros on-chain en USDC del ecosistema BlockMaker (https://pay.blockmaker.xyz)",
+    points: 50,
+    isCompleted: false,
+    status: "Pendiente",
+  },
+  {
+    id: 17,
+    categoryKey: "profile.missions.categories.onboarding",
+    titleKey: "profile.missions.onboarding.animaker",
+    category: "Onboarding",
+    title: "Explorar AniMaker",
+    description: "Creá tu personaje 3D interactivo y jugá en AniMaker (https://play.blockmaker.xyz)",
     points: 50,
     isCompleted: false,
     status: "Pendiente",
@@ -603,17 +615,34 @@ export function useMissions({
             }
           });
         } else if (activeWallet) {
-          // Sincronizar estado completo de quests en Supabase de forma agrupada
-          syncQuestsBatchWithSupabase(activeWallet, updated, {
+          // Sincronizar quest individual usando caché de sesión EIP-191
+          syncLeaderboardActivity({
+            walletAddress: activeWallet,
+            type: "quest",
+            questId: id,
             background: Boolean(options?.background),
+          }).then((res) => {
+            if (res?.updatedPoints !== undefined) {
+              setServerData((prev) => ({
+                ...(prev || {}),
+                points: res.updatedPoints,
+                completedQuests: res.completedQuests || prev?.completedQuests || [],
+              }));
+            }
           });
         }
 
         if (customToast) {
           toast.success(customToast, { icon: "🎉" });
         } else {
+          const localizedTitle = target.titleKey
+            ? i18n.t(target.titleKey, { defaultValue: target.title })
+            : i18n.t(`profile.missions.titles.${target.id}`, { defaultValue: target.title });
           toast.success(
-            `¡Misión "${target.title}" completada! +${target.points} pts`,
+            i18n.t("profile.missions.toasts.completedDefault", {
+              title: localizedTitle,
+              points: target.points,
+            }),
             { icon: "🎉" }
           );
         }
@@ -647,7 +676,7 @@ export function useMissions({
     const handleFavoritesUpdated = (e) => {
       const totalSaved = Number(e.detail?.totalSaved || 0);
       if (totalSaved >= 5) {
-        completeMission(14, "¡Misión de favoritos completada (5 modelos guardados)! +40 pts");
+        completeMission(14, i18n.t("profile.missions.toasts.favoritesCompleted"));
       }
     };
 
@@ -663,7 +692,7 @@ export function useMissions({
         if (Array.isArray(savedList) && savedList.length >= 5) {
           const favMission = missions.find((m) => m.id === 14);
           if (favMission && !favMission.isCompleted) {
-            completeMission(14, "¡Misión de favoritos completada (5 modelos guardados)! +40 pts", {
+            completeMission(14, i18n.t("profile.missions.toasts.favoritesCompleted"), {
               background: true,
             });
           }
@@ -694,7 +723,7 @@ export function useMissions({
     if (creatorModels && creatorModels.length > 0) {
       const mintMission = missions.find((m) => m.id === 3);
       if (mintMission && !mintMission.isCompleted) {
-        completeMission(3, "¡Primer modelo acuñado en Soneium Minato! +100 pts", {
+        completeMission(3, i18n.t("profile.missions.toasts.mintAutoCompleted"), {
           background: true,
         });
       }
@@ -739,7 +768,7 @@ export function useMissions({
               }));
             }
             toast.success(
-              "¡Bono de bienvenida por referido activado por tu primer Mint! +75 pts",
+              i18n.t("profile.missions.toasts.referralActivated"),
               { icon: "🎁" }
             );
           } else if (refRes?.alreadyReferred) {
@@ -773,7 +802,7 @@ export function useMissions({
           if (isMounted && res?.hasSales) {
             completeMission(
               9,
-              "¡Primera venta on-chain verificada en Soneium Minato! +500 pts",
+              i18n.t("profile.missions.toasts.saleAutoCompleted"),
               { background: true }
             );
           }
@@ -920,11 +949,9 @@ export function useMissions({
         case 1: {
           // 'Conectar Wallet'
           if (connectedAccount || isConnected) {
-            completeMission(1, "¡Wallet conectada a Soneium Minato! +100 pts");
+            completeMission(1, i18n.t("profile.missions.toasts.connectWalletSuccess"));
           } else {
-            toast.error(
-              "Debes conectar tu wallet a Soneium Minato para verificar esta misión."
-            );
+            toast.error(i18n.t("profile.missions.toasts.connectWalletError"));
           }
           break;
         }
@@ -932,7 +959,7 @@ export function useMissions({
         case 2: {
           // 'Visitar el Faucet'
           setVerifyingMissionId(2);
-          toast("Verificando visita al Faucet en Soneium Minato... (5s)", {
+          toast(i18n.t("profile.missions.toasts.faucetOpening"), {
             icon: "⏳",
           });
           window.open(
@@ -941,7 +968,7 @@ export function useMissions({
             "noopener,noreferrer"
           );
           setTimeout(() => {
-            completeMission(2, "¡Visita al Faucet completada! +50 pts");
+            completeMission(2, i18n.t("profile.missions.toasts.faucetCompleted"));
             setVerifyingMissionId(null);
           }, 5000);
           break;
@@ -955,7 +982,7 @@ export function useMissions({
           } catch (e) {
             console.error("Error al guardar check-in diario:", e);
           }
-          completeMission(8, "¡Check-in diario reclamado! +25 pts", { isDaily: true });
+          completeMission(8, i18n.t("profile.missions.toasts.checkinCompleted"), { isDaily: true });
           break;
         }
 
@@ -967,11 +994,14 @@ export function useMissions({
           if (count >= 3) {
             completeMission(
               5,
-              "¡Inspección 3D completada con 3 modelos distintos! +50 pts"
+              i18n.t("profile.missions.toasts.inspectCompleted")
             );
           } else {
             toast(
-              `Has inspeccionado ${count}/3 modelos en 3D. Abre el visor en ${3 - count} modelos más del catálogo para completar la misión.`,
+              i18n.t("profile.missions.toasts.inspectProgress", {
+                count,
+                remaining: 3 - count,
+              }),
               { icon: "🔍" }
             );
           }
@@ -981,23 +1011,17 @@ export function useMissions({
         case 9: {
           // 'Lograr tu primera venta exitosa' (On-Chain)
           if (!connectedAccount) {
-            toast.error(
-              "Debes conectar tu wallet a Soneium Minato para verificar tus ventas."
-            );
+            toast.error(i18n.t("profile.missions.toasts.saleConnectError"));
             break;
           }
 
           if (!isValidContractAddress(contractAddress)) {
-            toast.error(
-              "El contrato inteligente no está configurado para consultar ventas on-chain."
-            );
+            toast.error(i18n.t("profile.missions.toasts.saleNoContractError"));
             break;
           }
 
           setVerifyingMissionId(9);
-          const toastId = toast.loading(
-            "Consultando ventas reales on-chain en Soneium Minato..."
-          );
+          const toastId = toast.loading(i18n.t("profile.missions.toasts.saleChecking"));
 
           try {
             const activeWallet = targetWallet || connectedAccount;
@@ -1012,19 +1036,19 @@ export function useMissions({
               toast.dismiss(toastId);
               completeMission(
                 9,
-                "¡Venta on-chain confirmada en Soneium Minato! +500 pts"
+                i18n.t("profile.missions.toasts.saleConfirmed")
               );
             } else {
               toast.dismiss(toastId);
               toast(
-                "No se encontraron ventas confirmadas on-chain para tu wallet. La misión se completará cuando otro usuario compre una licencia de tus diseños acuñados.",
+                i18n.t("profile.missions.toasts.saleNotFound"),
                 { icon: "ℹ️" }
               );
             }
           } catch (err) {
             console.error("Error al verificar ventas on-chain:", err);
             toast.dismiss(toastId);
-            toast.error("Error al consultar el contrato en Soneium Minato.");
+            toast.error(i18n.t("profile.missions.toasts.saleQueryError"));
           } finally {
             setVerifyingMissionId(null);
           }
@@ -1041,11 +1065,13 @@ export function useMissions({
           if (currentDownloads >= 5) {
             completeMission(
               10,
-              "¡Tu diseño superó las 5 descargas verificadas! +300 pts"
+              i18n.t("profile.missions.toasts.fiveDownloadsCompleted")
             );
           } else {
             toast(
-              `Tu diseño más descargado tiene ${currentDownloads}/5 descargas. Necesitas alcanzar al menos 5 descargas en alguno de tus modelos para completar la misión.`,
+              i18n.t("profile.missions.toasts.fiveDownloadsProgress", {
+                count: currentDownloads,
+              }),
               { icon: "📥" }
             );
           }
@@ -1055,9 +1081,7 @@ export function useMissions({
         case 11: {
           // 'Daily Web3 Login (Sign a free message)'
           if (!connectedAccount && !isConnected) {
-            toast.error(
-              "Debes conectar tu wallet a Soneium Minato para firmar el login diario."
-            );
+            toast.error(i18n.t("profile.missions.toasts.web3LoginConnectError"));
             break;
           }
 
@@ -1070,7 +1094,7 @@ export function useMissions({
           );
 
           try {
-            toast("Firma el mensaje en tu billetera para verificar...", {
+            toast(i18n.t("profile.missions.toasts.web3LoginPrompt"), {
               icon: "✍️",
             });
 
@@ -1091,7 +1115,7 @@ export function useMissions({
               console.error("Error al guardar fecha de Web3 login:", e);
             }
 
-            completeMission(11, "¡Firma verificada exitosamente! +15 pts", {
+            completeMission(11, i18n.t("profile.missions.toasts.web3LoginSuccess"), {
               isDaily: true,
               signature: loginSignature,
               message: dynamicMessage,
@@ -1099,7 +1123,7 @@ export function useMissions({
             });
           } catch (error) {
             console.warn("Firma de Daily Web3 Login cancelada:", error);
-            toast.error("Firma cancelada o rechazada. Misión no completada.");
+            toast.error(i18n.t("profile.missions.toasts.web3LoginCancelled"));
           }
           break;
         }
@@ -1107,12 +1131,12 @@ export function useMissions({
         case 12: {
           // 'Explorar el Portal de Soneium'
           setVerifyingMissionId(12);
-          toast("Abriendo el Portal Oficial de Soneium... (5s)", {
+          toast(i18n.t("profile.missions.toasts.soneiumOpening"), {
             icon: "🌐",
           });
           window.open("https://soneium.org/", "_blank", "noopener,noreferrer");
           setTimeout(() => {
-            completeMission(12, "¡Portal de Soneium explorado! +50 pts");
+            completeMission(12, i18n.t("profile.missions.toasts.soneiumCompleted"));
             setVerifyingMissionId(null);
           }, 5000);
           break;
@@ -1121,12 +1145,12 @@ export function useMissions({
         case 15: {
           // 'Explorar Startale Labs'
           setVerifyingMissionId(15);
-          toast("Abriendo el sitio oficial de Startale Labs... (5s)", {
+          toast(i18n.t("profile.missions.toasts.startaleOpening"), {
             icon: "🌐",
           });
           window.open("https://startale.com/en", "_blank", "noopener,noreferrer");
           setTimeout(() => {
-            completeMission(15, "¡Misión de Startale completada! +50 pts");
+            completeMission(15, i18n.t("profile.missions.toasts.startaleCompleted"));
             setVerifyingMissionId(null);
           }, 5000);
           break;
@@ -1135,7 +1159,7 @@ export function useMissions({
         case 16: {
           // 'Conocé PayMaker' / 'Explore PayMaker'
           setVerifyingMissionId(16);
-          toast("Abriendo la landing oficial de PayMaker... (5s)", {
+          toast(i18n.t("profile.missions.toasts.paymakerOpening"), {
             icon: "💳",
           });
           window.open(
@@ -1144,7 +1168,25 @@ export function useMissions({
             "noopener,noreferrer"
           );
           setTimeout(() => {
-            completeMission(16, "¡Portal de PayMaker explorado! +50 pts");
+            completeMission(16, i18n.t("profile.missions.toasts.paymakerCompleted"));
+            setVerifyingMissionId(null);
+          }, 5000);
+          break;
+        }
+
+        case 17: {
+          // 'Explorar AniMaker' / 'Explore AniMaker'
+          setVerifyingMissionId(17);
+          toast(i18n.t("profile.missions.toasts.animakerOpening"), {
+            icon: "🎮",
+          });
+          window.open(
+            "https://play.blockmaker.xyz",
+            "_blank",
+            "noopener,noreferrer"
+          );
+          setTimeout(() => {
+            completeMission(17, i18n.t("profile.missions.toasts.animakerCompleted"));
             setVerifyingMissionId(null);
           }, 5000);
           break;
@@ -1152,13 +1194,13 @@ export function useMissions({
 
         case 13: {
           // 'Completar tu Perfil de Creador'
-          completeMission(13, "¡Perfil de creador verificado en BlockMaker! +75 pts");
+          completeMission(13, i18n.t("profile.missions.toasts.creatorProfileCompleted"));
           break;
         }
 
         case 14: {
           // 'Agregar 5 modelos a Favoritos'
-          completeMission(14, "¡Misión de favoritos completada! +40 pts");
+          completeMission(14, i18n.t("profile.missions.toasts.favoritesClaimed"));
           break;
         }
 
@@ -1178,10 +1220,10 @@ export function useMissions({
           }
 
           if (hasDownloaded) {
-            completeMission(4, "¡Primera descarga exitosa verificada! +200 pts");
+            completeMission(4, i18n.t("profile.missions.toasts.firstDownloadVerified"));
           } else {
             toast(
-              "Aún no has adquirido ni descargado ningún modelo. Completa una descarga desde el Marketplace para verificar esta misión.",
+              i18n.t("profile.missions.toasts.firstDownloadMissing"),
               { icon: "📥" }
             );
           }
@@ -1196,11 +1238,11 @@ export function useMissions({
             "noopener,noreferrer"
           );
           setVerifyingMissionId(6);
-          toast("Verificando seguimiento a @BlockMaker3D en X... (5s)", {
+          toast(i18n.t("profile.missions.toasts.followXVerifying"), {
             icon: "⏳",
           });
           setTimeout(() => {
-            completeMission(6, "¡Has seguido a @BlockMaker3D en X! +50 pts");
+            completeMission(6, i18n.t("profile.missions.toasts.followXCompleted"));
             setVerifyingMissionId(null);
           }, 4500);
           break;
@@ -1209,10 +1251,10 @@ export function useMissions({
         case 3: {
           // 'Mintear tu primer modelo 3D'
           if (creatorModels && creatorModels.length > 0) {
-            completeMission(3, "¡Primer modelo acuñado en Soneium Minato! +100 pts");
+            completeMission(3, i18n.t("profile.missions.toasts.mintAutoCompleted"));
           } else {
             toast(
-              "Aún no has acuñado ningún modelo 3D. Sube tu primer archivo STL o 3MF desde la sección Mint.",
+              i18n.t("profile.missions.toasts.firstMintMissing"),
               { icon: "✨" }
             );
           }
@@ -1221,7 +1263,7 @@ export function useMissions({
 
         default: {
           toast(
-            "Esta misión se marcará completada automáticamente al detectar tu actividad en la plataforma o en la blockchain.",
+            i18n.t("profile.missions.toasts.defaultAutoInfo"),
             { icon: "⏳" }
           );
           break;

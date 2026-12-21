@@ -180,12 +180,12 @@ export default function CreatorProfile({
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      toast.error("Por favor selecciona un archivo de imagen válido (PNG, JPG, WebP)");
+      toast.error(t("profile.missions.toasts.avatarInvalidType"));
       return;
     }
 
     if (file.size > 3 * 1024 * 1024) {
-      toast.error("La imagen es demasiado pesada (máximo 3 MB)");
+      toast.error(t("profile.missions.toasts.avatarTooLarge"));
       return;
     }
 
@@ -195,10 +195,10 @@ export default function CreatorProfile({
       setAvatar(base64Data);
       try {
         localStorage.setItem(`blockmaker_avatar_${address}`, base64Data);
-        toast.success("Foto de perfil actualizada correctamente", { icon: "📸" });
+        toast.success(t("profile.missions.toasts.avatarUpdated"), { icon: "📸" });
       } catch (err) {
         console.error("Error al guardar avatar en localStorage:", err);
-        toast.error("No se pudo guardar la imagen en el almacenamiento local");
+        toast.error(t("profile.missions.toasts.avatarStorageError"));
       }
     };
     reader.readAsDataURL(file);

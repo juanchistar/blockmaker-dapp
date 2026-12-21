@@ -48,7 +48,11 @@ export default function Missions({
       );
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error("Error al copiar enlace.");
+      toast.error(
+        t("profile.referrals.toastCopyError", {
+          defaultValue: "Error copying link.",
+        })
+      );
     }
   };
 

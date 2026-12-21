@@ -42,6 +42,9 @@ const SERVER_POINTS = {
     "8": 25,
     "11": 15,
   },
+  quests: {
+    "17": 50,
+  },
 };
 
 const publicClient = createPublicClient({
@@ -378,7 +381,8 @@ export default async function handler(req, res) {
       const qId = String(body.questId);
       if (!completedQuestsSet.has(qId)) {
         completedQuestsSet.add(qId);
-        finalPoints = currentPoints + SERVER_POINTS.defaultQuest;
+        const reward = SERVER_POINTS.quests?.[qId] ?? SERVER_POINTS.defaultQuest;
+        finalPoints = currentPoints + reward;
       }
     } else {
       return res.status(400).json({ error: "Unsupported sync action." });
