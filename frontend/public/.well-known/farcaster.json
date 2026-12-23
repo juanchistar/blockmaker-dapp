@@ -1,0 +1,52 @@
+{
+  "accountAssociation": {
+    "header": "",
+    "payload": "",
+    "signature": ""
+  },
+  "frame": {
+    "version": "1",
+    "name": "BlockMaker",
+    "subtitle": "Decentralized 3D Marketplace on Soneium",
+    "description": "Decentralized 3D model marketplace and on-chain IP registry on Soneium with ERC-1155 licenses, IPFS storage, and ERC-2981 royalties.",
+    "homeUrl": "https://app.blockmaker.xyz",
+    "iconUrl": "https://app.blockmaker.xyz/favicon-cube.png",
+    "splashImageUrl": "https://app.blockmaker.xyz/favicon-cube.png",
+    "splashBackgroundColor": "#090B10",
+    "heroImageUrl": "https://app.blockmaker.xyz/logo-blockmaker.png",
+    "imageUrl": "https://app.blockmaker.xyz/logo-blockmaker.png",
+    "primaryCategory": "art-creativity",
+    "tags": ["3d", "stl", "soneium", "ip", "marketplace", "blockmaker"],
+    "tagline": "On-Chain 3D IP Marketplace",
+    "ogTitle": "BlockMaker | Decentralized 3D Marketplace on Soneium",
+    "ogDescription": "Decentralized 3D model marketplace and on-chain IP registry on Soneium with ERC-1155 licenses and ERC-2981 royalties.",
+    "ogImageUrl": "https://app.blockmaker.xyz/logo-blockmaker.png",
+    "buttonTitle": "Open BlockMaker"
+  },
+  "miniapp": {
+    "version": "1",
+    "name": "BlockMaker",
+    "subtitle": "Decentralized 3D Marketplace on Soneium",
+    "description": "Decentralized 3D model marketplace and on-chain IP registry on Soneium with ERC-1155 licenses, IPFS storage, and ERC-2981 royalties.",
+    "homeUrl": "https://app.blockmaker.xyz",
+    "iconUrl": "https://app.blockmaker.xyz/favicon-cube.png",
+    "splashImageUrl": "https://app.blockmaker.xyz/favicon-cube.png",
+    "splashBackgroundColor": "#090B10",
+    "heroImageUrl": "https://app.blockmaker.xyz/logo-blockmaker.png",
+    "imageUrl": "https://app.blockmaker.xyz/logo-blockmaker.png",
+    "primaryCategory": "art-creativity",
+    "tags": ["3d", "stl", "soneium", "ip", "marketplace", "blockmaker"],
+    "tagline": "On-Chain 3D IP Marketplace",
+    "ogTitle": "BlockMaker | Decentralized 3D Marketplace on Soneium",
+    "ogDescription": "Decentralized 3D model marketplace and on-chain IP registry on Soneium with ERC-1155 licenses and ERC-2981 royalties.",
+    "ogImageUrl": "https://app.blockmaker.xyz/logo-blockmaker.png",
+    "buttonTitle": "Open BlockMaker"
+  },
+  "startale": {
+    "screenCompatibility": {
+      "desktop": true,
+      "landscapeOnly": false
+    },
+    "featuredBannerImageUrl": "https://app.blockmaker.xyz/logo-blockmaker.png"
+  }
+}
