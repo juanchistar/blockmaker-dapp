@@ -330,6 +330,13 @@ export default function Layout({
               <span className="mx-1 text-gray-600">/</span>
               <span className={currentLang === "en" ? "text-white" : ""}>EN</span>
             </button>
+            <span
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[10px] sm:text-[11px] font-mono font-semibold text-amber-300 whitespace-nowrap"
+              title="Soneium Minato Testnet (Chain ID: 1946)"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+              <span>Minato Testnet · 1946</span>
+            </span>
             <ConnectButton.Custom>
               {({
                 account: rkAccount,
@@ -767,7 +774,7 @@ export default function Layout({
                     className="h-3.5 w-auto object-contain pointer-events-none select-none"
                     style={{ maxHeight: "15px" }}
                   />
-                  <span className="text-[10px] text-gray-400 font-mono">Minato</span>
+                  <span className="text-[10px] text-gray-400 font-mono">Minato Testnet (1946)</span>
                 </a>
                 <a
                   href="https://x.com/BlockMaker3D"

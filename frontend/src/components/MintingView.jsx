@@ -1122,12 +1122,15 @@ export default function MintingView({
             </div>
             <div className="flex justify-between text-emerald-400">
               <span>{t("mint.creatorShareLabel")}</span>
-              <span className="font-mono font-semibold">{creatorNet} ETH</span>
+              <span className="font-mono font-semibold">{creatorNet} Testnet ETH</span>
             </div>
             <div className="flex justify-between text-indigo-400">
               <span>{t("mint.marketplaceFeeLabel")}</span>
-              <span className="font-mono font-semibold">{blockMakerFee} ETH</span>
+              <span className="font-mono font-semibold">{blockMakerFee} Testnet ETH</span>
             </div>
+            <p className="text-[10px] text-amber-300/80 pt-1">
+              {t("market.testnetEthNote")}
+            </p>
           </div>
           </fieldset>
 

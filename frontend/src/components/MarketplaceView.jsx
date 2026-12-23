@@ -686,7 +686,7 @@ export default function MarketplaceView({
                 <div className="font-semibold text-white flex items-center justify-between pb-1">
                   <span>{t("market.techArchitecture")}</span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">
-                    Soneium Minato
+                    Soneium Minato Testnet (1946)
                   </span>
                 </div>
                 <p className="leading-relaxed text-gray-400">
@@ -1061,13 +1061,16 @@ export default function MarketplaceView({
                           {(
                             parseFloat(selectedDesign.priceEth) * licenseAmount
                           ).toFixed(4)}{" "}
-                          ETH
+                          Testnet ETH
                         </span>
                       </div>
                       <div className="flex justify-between text-gray-400 text-[11px]">
                         <span>{t("market.onChainSplit")}</span>
                         <span>{t("market.onChainSplitValue")}</span>
                       </div>
+                      <p className="text-[10px] text-amber-300/80 pt-1">
+                        {t("market.testnetEthNote")}
+                      </p>
                     </div>
 
                     {isWrongNetwork ? (

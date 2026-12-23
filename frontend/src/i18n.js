@@ -430,7 +430,8 @@ const resources = {
         techDesc: "Modelos 3D y fotos alojados en IPFS (Pinata) con licencias ERC-1155 y regalías ERC-2981.",
         creatorPayout: "Pago directo al Creador:",
         platformFee: "Comisión BlockMaker:",
-        communityBadge: "Comunidad de Creadores 3D en Soneium",
+        communityBadge: "Comunidad de Creadores 3D en Soneium Minato Testnet (1946)",
+        testnetEthNote: "Minato Testnet (1946) · ETH de prueba sin valor real",
         heroTitle: "Descubre y Colecciona Modelos 3D Descentralizados",
         heroDesc:
           "Inspecciona cada pieza en 3D interactivo, revisa fotos de impresiones reales y descarga archivos listos para laminar en un clic.",
@@ -931,7 +932,8 @@ const resources = {
         techDesc: "3D models & photos pinned on IPFS (Pinata) with ERC-1155 licenses and ERC-2981 royalties.",
         creatorPayout: "Direct payout to Creator:",
         platformFee: "BlockMaker Fee:",
-        communityBadge: "3D Creator Community on Soneium",
+        communityBadge: "3D Creator Community on Soneium Minato Testnet (1946)",
+        testnetEthNote: "Minato Testnet (1946) · Testnet ETH has no real value",
         heroTitle: "Discover & Collect Decentralized 3D Models",
         heroDesc:
           "Inspect every part in interactive 3D, check real print photos, and download slicer-ready files in one click.",
