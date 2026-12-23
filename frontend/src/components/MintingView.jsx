@@ -402,6 +402,11 @@ export default function MintingView({
         layerHeight: resolvedLayerHeight,
         infill: resolvedInfill,
       };
+      const ipRights = {
+        origin: "original",
+        derivatives: "restricted",
+        license: "personal",
+      };
 
       // Fase 2: Subir archivo 3D + fotos reales a Pinata, generar JSON de metadatos y subir JSON a IPFS (reutilizando CIDs ya anclados en memoria)
       const result = await uploadDesignToIPFS({
@@ -411,7 +416,9 @@ export default function MintingView({
         author: safeAuthor,
         description: safeDescription,
         category: safeCategory,
+        royaltyPercent,
         printSettings,
+        ipRights,
         existingUploads: pinnedProgress,
         onProgressUpdate: (progress) => {
           setPinnedProgress((prev) => ({
@@ -562,6 +569,7 @@ export default function MintingView({
           format: result.format,
           fileSize: file.size || 0,
           licenseType: "ERC-1155",
+          ipRights: result.ipRights || ipRights,
           category: safeCategory,
           trending: true,
           originalFileName: file.name,

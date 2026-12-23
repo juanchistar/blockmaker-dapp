@@ -477,6 +477,28 @@ export async function uploadModelFileToIPFS(file, title = "") {
   };
 }
 
+export const DEFAULT_IP_RIGHTS = {
+  origin: "original",
+  derivatives: "restricted",
+  license: "personal",
+};
+
+export function normalizeIpRights(ipRights = {}) {
+  const origin =
+    typeof ipRights?.origin === "string" && ipRights.origin.trim()
+      ? sanitizeTextInput(ipRights.origin)
+      : DEFAULT_IP_RIGHTS.origin;
+  const derivatives =
+    ipRights?.derivatives === "allowed" || ipRights?.derivatives === "restricted"
+      ? ipRights.derivatives
+      : DEFAULT_IP_RIGHTS.derivatives;
+  const license =
+    ipRights?.license === "commercial" || ipRights?.license === "personal"
+      ? ipRights.license
+      : DEFAULT_IP_RIGHTS.license;
+  return { origin, derivatives, license };
+}
+
 /**
  * Construye el objeto JSON de metadatos sanitizado y lo sube a Pinata IPFS.
  * Solo persiste URIs y CIDs reales de IPFS (nunca URLs blob: ni objetos File locales).
@@ -495,6 +517,7 @@ export async function uploadMetadataJsonToIPFS({
   photoGatewayUrls = [],
   royaltyPercent = 5,
   printSettings = {},
+  ipRights,
 }) {
   const jwt = await getOrFetchPinataToken();
 
@@ -522,6 +545,7 @@ export async function uploadMetadataJsonToIPFS({
   const primaryImageUri = cleanPhotoUris[0] || "";
   const primaryImageGateway = cleanPhotoGatewayUrls[0] || "";
   const royaltyBps = Math.round((parseFloat(royaltyPercent) || 5) * 100);
+  const normalizedIpRights = normalizeIpRights(ipRights);
 
   const metadataObject = {
     name: safeTitle,
@@ -552,6 +576,7 @@ export async function uploadMetadataJsonToIPFS({
       fileFormat: format,
       fileSize,
       licenseType: "ERC-1155",
+      ipRights: normalizedIpRights,
       category: safeCategory,
       originalFileName:
         originalFileName ||
@@ -645,6 +670,7 @@ export async function uploadDesignToIPFS({
   category = "Pasatiempo y DIY",
   royaltyPercent = 5,
   printSettings = {},
+  ipRights,
   existingUploads = {},
   onProgressUpdate,
   onStatusChange,
@@ -745,6 +771,7 @@ export async function uploadDesignToIPFS({
     photoGatewayUrls,
     royaltyPercent,
     printSettings,
+    ipRights,
   });
 
   if (onProgressUpdate) {
@@ -767,6 +794,7 @@ export async function uploadDesignToIPFS({
     modelResult,
     uploadedPhotos,
     metadataResult,
+    ipRights: metadataResult?.metadata?.properties?.ipRights || normalizeIpRights(ipRights),
     modelCid: modelResult.modelCid,
     modelIpfsUri: modelResult.modelIpfsUri,
     modelGatewayUrl: modelResult.modelGatewayUrl,
