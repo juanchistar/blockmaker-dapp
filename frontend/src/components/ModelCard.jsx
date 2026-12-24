@@ -61,6 +61,8 @@ export default function ModelCard({
   design,
   isBuying,
   isDownloading,
+  is3DActive,
+  onToggle3D,
   onBuy,
   onDownload,
   onSelectCreator,
@@ -71,7 +73,15 @@ export default function ModelCard({
   const isWrongNetwork = Boolean(
     isConnected && chainId && chainId !== SONEIUM_MINATO_CHAIN_ID
   );
-  const [is3DViewActive, setIs3DViewActive] = useState(false);
+  const [local3DActive, setLocal3DActive] = useState(false);
+  const is3DViewActive = typeof is3DActive === "boolean" ? is3DActive : local3DActive;
+  const setIs3DViewActive = (next) => {
+    if (typeof onToggle3D === "function") {
+      onToggle3D(next);
+    } else {
+      setLocal3DActive(next);
+    }
+  };
   // 0 = gateway primario (Pinata), 1 = gateway IPFS público secundario (ipfs.io), 2 = SVG de respaldo
   const [imgFallbackStage, setImgFallbackStage] = useState(0);
   const [isImgLoaded, setIsImgLoaded] = useState(false);
@@ -216,7 +226,7 @@ export default function ModelCard({
   const fileSizeLabel = formatFileSizeBadge(design);
 
   return (
-    <div className="rounded-2xl bg-gray-900 hover:bg-gray-900/95 transition-all duration-200 flex flex-col overflow-hidden shadow-lg hover:shadow-xl">
+    <div className="catalog-card rounded-2xl bg-gray-900 hover:bg-gray-900/95 transition-colors duration-200 flex flex-col overflow-hidden shadow-lg hover:shadow-xl">
       {/* Contenedor Visual: Imagen Estática con <Link> a /model/:id vs Visor 3D bajo demanda */}
       <div className="p-3 pb-0">
         <div className="relative group/card w-full h-56 rounded-xl overflow-hidden bg-gray-950">
@@ -239,7 +249,7 @@ export default function ModelCard({
                   e.stopPropagation();
                   setIs3DViewActive(false);
                 }}
-                className="absolute top-3 left-3 z-20 px-3 py-1.5 rounded-xl bg-gray-900/90 hover:bg-gray-800 text-gray-200 text-xs font-semibold backdrop-blur-md transition flex items-center gap-1.5 shadow-md border border-gray-700/60"
+                className="absolute top-3 left-3 z-20 px-3 py-1.5 rounded-xl bg-gray-900/95 hover:bg-gray-800 text-gray-200 text-xs font-semibold transition flex items-center gap-1.5 shadow-md border border-gray-700/60"
               >
                 <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
                 <span>{t("card.viewPhoto")}</span>
@@ -262,6 +272,7 @@ export default function ModelCard({
                   src={primaryPhotoUrl}
                   alt={design.title}
                   loading="lazy"
+                  decoding="async"
                   onLoad={() => setIsImgLoaded(true)}
                   onError={handleImageError}
                   className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
@@ -278,7 +289,7 @@ export default function ModelCard({
                       e.stopPropagation();
                       setCurrentPhotoIdx((prev) => (prev > 0 ? prev - 1 : totalPhotos - 1));
                     }}
-                    className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-gray-950/80 hover:bg-gray-900 text-white flex items-center justify-center backdrop-blur-md opacity-90 sm:opacity-0 group-hover/card:opacity-100 transition-all duration-200 shadow-lg border border-gray-700/60 hover:scale-110 active:scale-95"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-gray-950/90 hover:bg-gray-900 text-white flex items-center justify-center opacity-90 sm:opacity-0 group-hover/card:opacity-100 transition-opacity duration-200 shadow-lg border border-gray-700/60 active:scale-95"
                     title="Foto anterior"
                     aria-label="Foto anterior"
                   >
@@ -292,7 +303,7 @@ export default function ModelCard({
                       e.stopPropagation();
                       setCurrentPhotoIdx((prev) => (prev < totalPhotos - 1 ? prev + 1 : 0));
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-gray-950/80 hover:bg-gray-900 text-white flex items-center justify-center backdrop-blur-md opacity-90 sm:opacity-0 group-hover/card:opacity-100 transition-all duration-200 shadow-lg border border-gray-700/60 hover:scale-110 active:scale-95"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-gray-950/90 hover:bg-gray-900 text-white flex items-center justify-center opacity-90 sm:opacity-0 group-hover/card:opacity-100 transition-opacity duration-200 shadow-lg border border-gray-700/60 active:scale-95"
                     title="Foto siguiente"
                     aria-label="Foto siguiente"
                   >
@@ -300,7 +311,7 @@ export default function ModelCard({
                   </button>
 
                   {/* Indicador sutil de foto activa ej. 1/3 en la esquina superior derecha */}
-                  <div className="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded-md bg-black/60 text-[10px] font-mono text-gray-300 backdrop-blur-sm pointer-events-none opacity-90 sm:opacity-0 group-hover/card:opacity-100 transition-opacity">
+                  <div className="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded-md bg-black/80 text-[10px] font-mono text-gray-300 pointer-events-none opacity-90 sm:opacity-0 group-hover/card:opacity-100 transition-opacity">
                     {safePhotoIdx + 1}/{totalPhotos}
                   </div>
                 </>
@@ -315,7 +326,7 @@ export default function ModelCard({
                   setIs3DViewActive(true);
                   recordInspectedModel(modelId, address);
                 }}
-                className="absolute bottom-3 right-3 z-10 px-3.5 py-1.5 rounded-xl bg-indigo-600/95 hover:bg-indigo-500 text-white text-xs font-semibold backdrop-blur-md transition flex items-center gap-1.5 shadow-lg border border-indigo-400/40"
+                className="absolute bottom-3 right-3 z-10 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-lg border border-indigo-400/40"
               >
                 <Box className="w-3.5 h-3.5" />
                 <span>{t("card.view3d")}</span>
@@ -334,10 +345,10 @@ export default function ModelCard({
                 setIsLiked(res.isLiked);
                 setLikesCount(res.count);
               }}
-              className={`px-2.5 py-1.5 rounded-xl backdrop-blur-md transition flex items-center gap-1.5 text-xs font-semibold border shadow-md ${
+              className={`px-2.5 py-1.5 rounded-xl transition flex items-center gap-1.5 text-xs font-semibold border shadow-md ${
                 isLiked
-                  ? "bg-rose-500/85 border-rose-400/80 text-white shadow-rose-500/25"
-                  : "bg-gray-900/85 border-gray-700/70 text-gray-200 hover:text-white hover:bg-gray-800/90"
+                  ? "bg-rose-600/95 border-rose-400/80 text-white shadow-rose-500/25"
+                  : "bg-gray-900/95 border-gray-700/70 text-gray-200 hover:text-white hover:bg-gray-800"
               }`}
               title={isLiked ? t("card.liked") : t("card.like")}
             >
@@ -357,10 +368,10 @@ export default function ModelCard({
                 const res = toggleSaveModel(modelId, address);
                 setIsSaved(res.isSaved);
               }}
-              className={`p-1.5 rounded-xl backdrop-blur-md transition flex items-center justify-center border shadow-md ${
+              className={`p-1.5 rounded-xl transition flex items-center justify-center border shadow-md ${
                 isSaved
-                  ? "bg-amber-500/85 border-amber-400/80 text-white shadow-amber-500/25"
-                  : "bg-gray-900/85 border-gray-700/70 text-gray-200 hover:text-white hover:bg-gray-800/90"
+                  ? "bg-amber-600/95 border-amber-400/80 text-white shadow-amber-500/25"
+                  : "bg-gray-900/95 border-gray-700/70 text-gray-200 hover:text-white hover:bg-gray-800"
               }`}
               title={isSaved ? t("card.saved") : t("card.save")}
             >
@@ -374,14 +385,14 @@ export default function ModelCard({
 
           {/* Etiquetas de Información Técnica (Badges Superpuestos en esquina superior izquierda) */}
           <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 flex-wrap pointer-events-none">
-            <span className="bg-black/70 text-white text-[11px] font-semibold px-2 py-1 rounded-md backdrop-blur-sm border border-white/10">
+            <span className="bg-black/80 text-white text-[11px] font-semibold px-2 py-1 rounded-md border border-white/10">
               {design.format || "STL"}
             </span>
-            <span className="bg-black/70 text-indigo-200 text-[11px] font-medium px-2 py-1 rounded-md backdrop-blur-sm border border-white/10">
+            <span className="bg-black/80 text-indigo-200 text-[11px] font-medium px-2 py-1 rounded-md border border-white/10">
               {design.layerHeight || design.printSettings?.layerHeight || "0.20 mm"}
             </span>
             {fileSizeLabel && (
-              <span className="bg-black/70 text-gray-300 text-[11px] font-mono px-2 py-1 rounded-md backdrop-blur-sm border border-white/10">
+              <span className="bg-black/80 text-gray-300 text-[11px] font-mono px-2 py-1 rounded-md border border-white/10">
                 {fileSizeLabel}
               </span>
             )}

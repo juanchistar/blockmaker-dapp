@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Routes, Route } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -33,7 +33,6 @@ import ModelViewer from "./ModelViewer";
 import ModelCard from "./ModelCard";
 import CreatorProfile from "./CreatorProfile";
 import ModelDetail from "./ModelDetail";
-import Hero3DBackground from "./Hero3DBackground";
 import SoneiumLogoBanner3D from "./SoneiumLogoBanner3D";
 import ErrorBoundary from "./ErrorBoundary";
 import {
@@ -203,13 +202,18 @@ export default function MarketplaceView({
     fetchDesignsFromRpc();
   }, [fetchDesignsFromRpc]);
 
-  // 2. Reactividad adicional con useReadContract de Wagmi
+  const [active3DCardId, setActive3DCardId] = useState(null);
+  const metadataCacheRef = useRef(new Map());
+
+  // 2. Reactividad adicional con useReadContract de Wagmi (sin refetch en foco de ventana)
   const { data: rawDesigns, refetch } = useReadContract({
     address: contractAddress,
     abi: DESIGN_REGISTRY_ABI,
     functionName: "getAllDesigns",
     query: {
       enabled: isContractDeployed,
+      refetchOnWindowFocus: false,
+      staleTime: 5 * 60 * 1000,
     },
   });
 
@@ -233,14 +237,19 @@ export default function MarketplaceView({
         source
           .filter((d) => d.active)
           .map(async (d) => {
-            let meta = {};
-            try {
-              meta = await fetchMetadataFromIPFS(d.metadataURI);
-            } catch {
-              meta = {
-                title: `Diseño 3D #${Number(d.tokenId)}`,
-                author: d.creator,
-              };
+            let meta = metadataCacheRef.current.get(d.metadataURI);
+            if (!meta) {
+              try {
+                meta = await fetchMetadataFromIPFS(d.metadataURI);
+                if (meta && d.metadataURI) {
+                  metadataCacheRef.current.set(d.metadataURI, meta);
+                }
+              } catch {
+                meta = {
+                  title: `Diseño 3D #${Number(d.tokenId)}`,
+                  author: d.creator,
+                };
+              }
             }
 
             let hasOnChainBalance = false;
@@ -663,8 +672,11 @@ export default function MarketplaceView({
         </div>
       ) : (
         <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-950/80 via-gray-900 to-gray-900 p-7 sm:p-10 shadow-lg border border-indigo-500/20">
-          {/* Fondo 3D sutil con React Three Fiber y Drei */}
-          <Hero3DBackground />
+          {/* Halo ambiental CSS ligero (reemplaza Canvas WebGL duplicado en el Hero) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_78%_50%,rgba(99,102,241,0.18),transparent_60%)]"
+          />
 
           {/* Ícono de información técnico discreto (Tooltip en esquina superior derecha del Hero) */}
           <div
@@ -682,7 +694,7 @@ export default function MarketplaceView({
             </button>
 
             {showTechTooltip && (
-              <div className="absolute right-0 mt-2 w-72 sm:w-80 p-4 rounded-2xl bg-gray-900/95 shadow-2xl backdrop-blur-xl text-xs text-gray-300 space-y-2.5 z-30">
+              <div className="absolute right-0 mt-2 w-72 sm:w-80 p-4 rounded-2xl bg-gray-900 border border-gray-800 shadow-2xl text-xs text-gray-300 space-y-2.5 z-30">
                 <div className="font-semibold text-white flex items-center justify-between pb-1">
                   <span>{t("market.techArchitecture")}</span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">
@@ -720,10 +732,12 @@ export default function MarketplaceView({
               </p>
             </div>
 
-            {/* Logo 3D Soneium giratorio en el sector derecho */}
-            <div className="w-48 h-48 sm:w-56 sm:h-56 md:w-64 md:h-64 lg:w-72 lg:h-72 shrink-0 flex items-center justify-center">
-              <SoneiumLogoBanner3D />
-            </div>
+            {/* Logo 3D Soneium giratorio (solo desktop y cuando no hay otro visor 3D activo en el feed) */}
+            {!active3DCardId && (
+              <div className="hidden md:flex w-56 h-56 md:w-64 md:h-64 lg:w-72 lg:h-72 shrink-0 items-center justify-center">
+                <SoneiumLogoBanner3D />
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -836,28 +850,34 @@ export default function MarketplaceView({
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-6">
-          {filteredModels.map((design) => (
-            <ModelCard
-              key={`${design.tokenId}-${design.title}`}
-              design={design}
-              isBuying={isBuying && buyingTokenId === design.tokenId}
-              isDownloading={isDownloadingId === design.tokenId}
-              onInspect={(item) => {
-                setSelectedDesign(item);
-                const hasPhotos =
-                  (Array.isArray(item.photos) && item.photos.length > 0) ||
-                  (Array.isArray(item.photoUris) && item.photoUris.length > 0) ||
-                  Boolean(item.image);
-                setModalViewMode(hasPhotos ? "photos" : "3d");
-                setActivePhotoIdx(0);
-                setLicenseAmount(1);
-                recordInspectedModel(item.tokenId ?? item.id, address);
-              }}
-              onBuy={handleBuyLicense}
-              onDownload={handleDownloadFile}
-              onSelectCreator={onSelectCreator}
-            />
-          ))}
+          {filteredModels.map((design) => {
+            const cardKey = `${design.tokenId}-${design.title}`;
+            return (
+              <ModelCard
+                key={cardKey}
+                design={design}
+                isBuying={isBuying && buyingTokenId === design.tokenId}
+                isDownloading={isDownloadingId === design.tokenId}
+                is3DActive={active3DCardId === cardKey}
+                onToggle3D={(next) => setActive3DCardId(next ? cardKey : null)}
+                onInspect={(item) => {
+                  setActive3DCardId(null);
+                  setSelectedDesign(item);
+                  const hasPhotos =
+                    (Array.isArray(item.photos) && item.photos.length > 0) ||
+                    (Array.isArray(item.photoUris) && item.photoUris.length > 0) ||
+                    Boolean(item.image);
+                  setModalViewMode(hasPhotos ? "photos" : "3d");
+                  setActivePhotoIdx(0);
+                  setLicenseAmount(1);
+                  recordInspectedModel(item.tokenId ?? item.id, address);
+                }}
+                onBuy={handleBuyLicense}
+                onDownload={handleDownloadFile}
+                onSelectCreator={onSelectCreator}
+              />
+            );
+          })}
         </div>
       )}
               </>
@@ -868,7 +888,7 @@ export default function MarketplaceView({
 
       {/* Modal Inspector 3D + Galería de Fotos Reales + Detalles Técnicos */}
       {selectedDesign && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4">
           <div className="relative w-full max-w-4xl rounded-3xl bg-gray-900 shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-5">
             <div className="lg:col-span-3 p-4 bg-gray-950 flex flex-col justify-between space-y-3">
               <div className="flex items-center justify-between">
@@ -912,6 +932,8 @@ export default function MarketplaceView({
                           selectedDesign.photos[0]
                       )}
                       alt={selectedDesign.title}
+                      loading="lazy"
+                      decoding="async"
                       className="max-h-full max-w-full object-contain"
                     />
                   </div>
@@ -931,6 +953,8 @@ export default function MarketplaceView({
                           <img
                             src={resolveIpfsUrl(url)}
                             alt=""
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover"
                           />
                         </button>

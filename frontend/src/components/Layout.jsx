@@ -27,12 +27,12 @@ import {
   RefreshCw,
   PanelLeftClose,
   PanelLeftOpen,
+  Wallet,
 } from "lucide-react";
 import {
   switchToSoneiumMinato,
   SONEIUM_MINATO_CHAIN_ID,
 } from "../utils/networkSwitch";
-import SoneiumLogoMini3D from "./SoneiumLogoMini3D";
 
 const NAV_ITEMS = [
   { id: "home", labelKey: "nav.home", descKey: "nav.homeDesc", icon: Home },
@@ -101,6 +101,7 @@ export default function Layout({
   };
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
 
   // Estado persistente en localStorage para el colapso de la barra lateral (estilo MakerWorld)
@@ -174,9 +175,9 @@ export default function Layout({
         }}
       />
 
-      {/* 1. TOPBAR SUPERIOR FIJO SIN BORDES RÍGIDOS */}
-      <header className="fixed top-0 inset-x-0 h-20 z-40 bg-gray-900/90 backdrop-blur-xl shadow-md">
-        <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+      {/* 1. TOPBAR SUPERIOR FIJO SIN backdrop-blur PESADO NI overflow-hidden */}
+      <header className="fixed top-0 inset-x-0 z-40 bg-gray-900/95 border-b border-gray-800/80 shadow-md overflow-visible">
+        <div className="h-16 sm:h-20 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
           {/* Izquierda: Botón menú móvil + Botón alternar barra lateral + Logo Oficial BlockMaker */}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             <button
@@ -258,15 +259,12 @@ export default function Layout({
                     Maker
                   </span>
                 </span>
-
-                {/* Logo oficial de Soneium en 3D girando junto a "Maker" */}
-                <SoneiumLogoMini3D className="ml-1.5 self-center" />
               </span>
             </a>
           </div>
 
-          {/* Centro: Barra de búsqueda ancha y prominente */}
-          <div className="flex-1 max-w-2xl mx-auto">
+          {/* Centro (Desktop >= md): Barra de búsqueda ancha y prominente */}
+          <div className="hidden md:block flex-1 max-w-2xl mx-auto">
             <div className="relative flex items-center">
               <Search className="w-4 h-4 text-gray-400 absolute left-4 pointer-events-none" />
               <input
@@ -291,15 +289,34 @@ export default function Layout({
                   <X className="w-3.5 h-3.5" />
                 </button>
               ) : (
-                <span className="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full bg-gray-800/80 text-[10px] text-gray-400 absolute right-3 pointer-events-none">
+                <span className="hidden lg:inline-flex items-center px-2.5 py-0.5 rounded-full bg-gray-800/80 text-[10px] text-gray-400 absolute right-3 pointer-events-none">
                   STL · 3MF
                 </span>
               )}
             </div>
           </div>
 
-          {/* Derecha: Enlace Oficial de X + Selector de Idioma + Conexión de Wallet con Custom Modal */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Derecha: Lupa móvil + X + Idioma + Badge Testnet + Wallet siempre visible en mobile */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Botón lupa desplegable en mobile (< md) */}
+            <button
+              type="button"
+              onClick={() => setMobileSearchOpen((prev) => !prev)}
+              aria-label={t("nav.searchPlaceholder")}
+              aria-expanded={mobileSearchOpen}
+              className={`md:hidden p-2 rounded-xl transition ${
+                mobileSearchOpen || searchQuery
+                  ? "bg-indigo-600/20 text-indigo-300 border border-indigo-500/40"
+                  : "bg-gray-800/80 text-gray-300 hover:text-white"
+              }`}
+            >
+              {mobileSearchOpen ? (
+                <X className="w-4 h-4" />
+              ) : (
+                <Search className="w-4 h-4" />
+              )}
+            </button>
+
             {/* Botón Oficial de X (Twitter) */}
             <a
               href="https://x.com/BlockMaker3D"
@@ -307,7 +324,7 @@ export default function Layout({
               rel="noopener noreferrer"
               title="Follow BlockMaker on X"
               aria-label="Follow BlockMaker on X"
-              className="p-2 rounded-lg text-gray-400 hover:text-blue-500 transition-colors duration-200 flex items-center justify-center"
+              className="hidden sm:flex p-2 rounded-lg text-gray-400 hover:text-blue-500 transition-colors duration-200 items-center justify-center"
             >
               <svg
                 className="w-4 h-4 fill-current"
@@ -318,20 +335,20 @@ export default function Layout({
               </svg>
             </a>
 
-            {/* Selector de idioma minimalista (ES / EN): solo texto, acento de marca en hover */}
+            {/* Selector de idioma minimalista (ES / EN) */}
             <button
               type="button"
               onClick={toggleLanguage}
               title={t("wallet.switchLanguage")}
               aria-label={t("wallet.switchLanguage")}
-              className="px-1.5 text-xs sm:text-sm font-semibold tracking-wider text-gray-400 hover:text-indigo-400 bg-transparent transition-colors duration-150 focus:outline-none"
+              className="hidden sm:inline-flex px-1.5 text-xs sm:text-sm font-semibold tracking-wider text-gray-400 hover:text-indigo-400 bg-transparent transition-colors duration-150 focus:outline-none"
             >
               <span className={currentLang === "es" ? "text-white" : ""}>ES</span>
               <span className="mx-1 text-gray-600">/</span>
               <span className={currentLang === "en" ? "text-white" : ""}>EN</span>
             </button>
             <span
-              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[10px] sm:text-[11px] font-mono font-semibold text-amber-300 whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[10px] sm:text-[11px] font-mono font-semibold text-amber-300 whitespace-nowrap"
               title="Soneium Minato Testnet (Chain ID: 1946)"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
@@ -369,27 +386,30 @@ export default function Layout({
                       <button
                         onClick={openConnectModal}
                         type="button"
-                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-md transition flex items-center gap-2"
+                        className="px-3 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-md transition flex items-center gap-1.5 whitespace-nowrap"
                       >
-                        {t("wallet.connect")}
+                        <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                        <span className="sm:hidden">Connect</span>
+                        <span className="hidden sm:inline">{t("wallet.connect")}</span>
                       </button>
                     ) : chain.unsupported || chain.id !== SONEIUM_MINATO_CHAIN_ID ? (
                       <button
                         onClick={handleManualSwitch}
                         type="button"
-                        className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 text-white text-xs sm:text-sm font-semibold shadow-md transition flex items-center gap-2"
+                        className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 text-white text-xs sm:text-sm font-semibold shadow-md transition flex items-center gap-1.5 whitespace-nowrap"
                         title={t("wallet.wrongNetworkNotice")}
                       >
                         <AlertTriangle className="w-4 h-4 shrink-0 text-amber-200" />
-                        <span>{t("wallet.switchToSoneium")}</span>
+                        <span className="sm:hidden">Minato</span>
+                        <span className="hidden sm:inline">{t("wallet.switchToSoneium")}</span>
                       </button>
                     ) : (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 sm:gap-2">
                         {/* Selector de red Soneium Minato */}
                         <button
                           onClick={openChainModal}
                           type="button"
-                          className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl bg-gray-800/80 hover:bg-gray-800 text-xs text-gray-200 font-medium transition"
+                          className="hidden lg:flex items-center gap-2 px-3 py-2 rounded-xl bg-gray-800/80 hover:bg-gray-800 text-xs text-gray-200 font-medium transition"
                         >
                           {chain.hasIcon && (
                             <div
@@ -408,19 +428,19 @@ export default function Layout({
                           <span>{chain.name}</span>
                         </button>
 
-                        {/* Botón de la Cuenta Conectada (Abre Modal de la Wallet) */}
+                        {/* Botón de la Cuenta Conectada (Compacto en mobile, completo en sm+) */}
                         <button
                           onClick={() => setWalletModalOpen(true)}
                           type="button"
-                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gray-800/90 hover:bg-gray-800 text-xs sm:text-sm text-gray-100 font-medium transition border border-gray-700/50 shadow-sm"
+                          className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gray-800/90 hover:bg-gray-800 text-xs sm:text-sm text-gray-100 font-medium transition border border-gray-700/50 shadow-sm whitespace-nowrap"
                         >
-                          <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-indigo-500 to-cyan-400 flex items-center justify-center text-[10px] text-white font-bold shrink-0">
+                          <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-gradient-to-tr from-indigo-500 to-cyan-400 flex items-center justify-center text-[10px] text-white font-bold shrink-0">
                             {rkAccount.displayName
                               ? rkAccount.displayName.slice(0, 2)
                               : "0x"}
                           </div>
-                          <span className="font-mono">{rkAccount.displayName}</span>
-                          <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+                          <span className="font-mono text-[11px] sm:text-xs">{rkAccount.displayName}</span>
+                          <ChevronDown className="w-3.5 h-3.5 text-gray-400 shrink-0" />
                         </button>
                       </div>
                     )}
@@ -430,11 +450,43 @@ export default function Layout({
             </ConnectButton.Custom>
           </div>
         </div>
+
+        {/* Segunda fila desplegable de búsqueda en mobile (< md) */}
+        {mobileSearchOpen && (
+          <div className="md:hidden px-3 pb-3 pt-1 bg-gray-900 border-t border-gray-800/80">
+            <div className="relative flex items-center">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 pointer-events-none" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => {
+                  onSearchChange?.(e.target.value);
+                  if (activeTab === "minting" && e.target.value.trim() !== "") {
+                    onSelectTab("marketplace");
+                  }
+                }}
+                placeholder={t("nav.searchPlaceholder")}
+                className="w-full pl-10 pr-9 py-2 rounded-full bg-gray-950 focus:ring-2 focus:ring-indigo-500/40 text-xs text-gray-100 placeholder-gray-500 focus:outline-none transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange?.("")}
+                  className="absolute right-3 p-1 rounded-full text-gray-400 hover:text-white"
+                  title={t("nav.clearSearch")}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       {/* MODAL / POP-UP DE LA WALLET CONECTADA */}
       {walletModalOpen && account && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 animate-fadeIn">
           {/* Fondo para cerrar al hacer clic afuera */}
           <div
             className="fixed inset-0"
@@ -508,15 +560,15 @@ export default function Layout({
       {mobileMenuOpen && (
         <div
           onClick={() => setMobileMenuOpen(false)}
-          className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-30 bg-black/75 lg:hidden"
         />
       )}
 
-      {/* 2. SIDEBAR LATERAL IZQUIERDO FIJO (250px expandido, ~72px colapsado en desktop, ocultable en móvil) */}
+      {/* 2. SIDEBAR LATERAL IZQUIERDO FIJO (sin backdrop-blur pesado para evitar pantalla negra en mobile) */}
       <aside
-        className={`fixed top-20 bottom-0 left-0 z-30 ${
+        className={`fixed top-16 sm:top-20 bottom-0 left-0 z-30 ${
           isSidebarCollapsed ? "w-[250px] lg:w-[72px]" : "w-[250px]"
-        } bg-gray-900/75 backdrop-blur-xl flex flex-col justify-between transition-all duration-200 ease-in-out ${
+        } bg-gray-900 border-r border-gray-800/80 flex flex-col justify-between transition-transform duration-200 ease-in-out ${
           mobileMenuOpen
             ? "translate-x-0"
             : "-translate-x-full lg:translate-x-0"
@@ -524,6 +576,58 @@ export default function Layout({
       >
         {/* Navegación Principal */}
         <div className={`p-4 ${isSidebarCollapsed ? "lg:px-2" : ""} space-y-6 overflow-y-auto`}>
+          {/* Bloque Wallet + Idioma + Red dentro del menú hamburguesa en mobile */}
+          <div className="lg:hidden space-y-2.5 pb-4 border-b border-gray-800">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[10px] font-mono font-semibold text-amber-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                Minato Testnet · 1946
+              </span>
+              <button
+                type="button"
+                onClick={toggleLanguage}
+                className="px-2 py-1 rounded-lg bg-gray-800 text-xs font-semibold text-gray-300"
+              >
+                <span className={currentLang === "es" ? "text-white" : ""}>ES</span>
+                <span className="mx-1 text-gray-600">/</span>
+                <span className={currentLang === "en" ? "text-white" : ""}>EN</span>
+              </button>
+            </div>
+            <ConnectButton.Custom>
+              {({ account: rkAccount, chain, openConnectModal, mounted }) => {
+                if (!mounted) return null;
+                const isConn = Boolean(rkAccount && chain);
+                return !isConn ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      openConnectModal();
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-md"
+                  >
+                    <Wallet className="w-4 h-4" />
+                    <span>{t("wallet.connect")}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setWalletModalOpen(true);
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-100 text-xs font-mono flex items-center justify-between border border-gray-700"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Wallet className="w-3.5 h-3.5 text-indigo-400" />
+                      {rkAccount.displayName}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+                  </button>
+                );
+              }}
+            </ConnectButton.Custom>
+          </div>
           <div>
             <p
               className={`px-3 mb-2.5 text-[10px] font-bold uppercase tracking-wider text-gray-500 ${
