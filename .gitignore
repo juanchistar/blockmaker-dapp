@@ -27,3 +27,6 @@ Thumbs.db
 
 # Local generated test images
 Gemini_Generated_Image_*.jfif
+
+# Local promo / video production pipelines
+promo_quests/

@@ -516,6 +516,47 @@ export default function ModelDetail({
     );
   };
 
+  const ipfsAndReportSection = (
+    <>
+      {/* Información técnica de almacenamiento IPFS */}
+      {model.modelCid && (
+        <div className="p-3.5 rounded-xl bg-gray-950/70 text-xs space-y-1.5">
+          <div className="flex items-center justify-between text-gray-400">
+            <span className="flex items-center gap-1.5">
+              <FileCode2 className="w-3.5 h-3.5 text-indigo-400" />
+              <span>{t("detail.cidLabel")}</span>
+            </span>
+            <a
+              href={resolveIpfsUrl(model.modelCid)}
+              target="_blank"
+              rel="noreferrer"
+              className="text-indigo-400 hover:underline inline-flex items-center gap-1"
+            >
+              <span>{t("detail.viewGateway")}</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+          <p className="font-mono text-[11px] text-gray-300 truncate">
+            {model.modelCid}
+          </p>
+        </div>
+      )}
+
+      {/* Botón sutil de reporte de Copyright y Slashing */}
+      <div className="pt-1 text-center">
+        <button
+          type="button"
+          onClick={handleReportCopyright}
+          className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-rose-400 transition-colors py-1 px-2.5 rounded-lg hover:bg-rose-500/10 group"
+          title={t("detail.reportTitle")}
+        >
+          <Flag className="w-3.5 h-3.5 text-gray-500 group-hover:text-rose-400 transition-colors" />
+          <span>{t("detail.reportCopyright")}</span>
+        </button>
+      </div>
+    </>
+  );
+
   return (
     <div className="space-y-6">
       {/* Botón superior izquierdo: Volver al Marketplace */}
@@ -540,10 +581,10 @@ export default function ModelDetail({
         </span>
       </div>
 
-      {/* Layout Principal de Dos Columnas (Desktop: 7/5, Móvil: Apilado) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* COLUMNA IZQUIERDA (VISUAL): Contenedor grande para el Visor 3D y Fotos */}
-        <div className="lg:col-span-7 rounded-2xl bg-gray-900 p-4 sm:p-6 shadow-xl space-y-4">
+      {/* Layout Principal de Dos Columnas (Desktop: 7/5 con derecha sticky; Móvil: Galería -> Ficha+CTA -> Descripción -> CID) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {/* COLUMNA IZQUIERDA ARRIBA (order-1): Contenedor grande para el Visor 3D y Fotos */}
+        <div className="order-1 lg:col-span-7 lg:col-start-1 lg:row-start-1 rounded-2xl bg-gray-900 p-4 sm:p-6 shadow-xl space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 bg-gray-950 p-1 rounded-xl text-xs">
               {hasPhotos && (
@@ -713,8 +754,8 @@ export default function ModelDetail({
           )}
         </div>
 
-        {/* COLUMNA DERECHA (INFORMACIÓN + BLOQUE DE COMPRA / DESCARGA) */}
-        <div className="lg:col-span-5 rounded-2xl bg-gray-900 p-6 sm:p-8 shadow-xl flex flex-col justify-between space-y-6">
+        {/* COLUMNA DERECHA (order-2, sticky en desktop): Ficha técnica + PRINT PROFILE + Compra/Descarga + CID (desktop) */}
+        <div className="order-2 lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-24 rounded-2xl bg-gray-900 p-6 sm:p-8 shadow-xl flex flex-col space-y-6">
           <div className="space-y-5">
             {/* 1. Badges con Metadatos (formato, tamaño, categoría, licencia) */}
             <div className="flex items-center gap-2 flex-wrap">
@@ -832,43 +873,9 @@ export default function ModelDetail({
                 </div>
               </div>
             </div>
-
-            {/* Descripción Completa del Modelo traída de IPFS */}
-            <div className="space-y-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-                {t("detail.descriptionTitle")}
-              </h3>
-              <p className="text-sm text-gray-300 leading-relaxed whitespace-pre-line">
-                {model.description}
-              </p>
-            </div>
-
-            {/* Información técnica de almacenamiento IPFS */}
-            {model.modelCid && (
-              <div className="p-3.5 rounded-xl bg-gray-950/70 text-xs space-y-1.5">
-                <div className="flex items-center justify-between text-gray-400">
-                  <span className="flex items-center gap-1.5">
-                    <FileCode2 className="w-3.5 h-3.5 text-indigo-400" />
-                    <span>{t("detail.cidLabel")}</span>
-                  </span>
-                  <a
-                    href={resolveIpfsUrl(model.modelCid)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-indigo-400 hover:underline inline-flex items-center gap-1"
-                  >
-                    <span>{t("detail.viewGateway")}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-                <p className="font-mono text-[11px] text-gray-300 truncate">
-                  {model.modelCid}
-                </p>
-              </div>
-            )}
           </div>
 
-          {/* Bloque Destacado Inferior: Precio + Botón de Comprar o Descargar */}
+          {/* Bloque Destacado: Precio + Botón de Comprar o Descargar (inmediatamente debajo de PRINT PROFILE) */}
           <div className="rounded-2xl bg-gray-950 p-5 space-y-4 shadow-inner">
             <div className="flex items-baseline justify-between">
               <div>
@@ -1027,18 +1034,25 @@ export default function ModelDetail({
             )}
           </div>
 
-          {/* Botón sutil de reporte de Copyright y Slashing */}
-          <div className="pt-2 text-center">
-            <button
-              type="button"
-              onClick={handleReportCopyright}
-              className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-rose-400 transition-colors py-1 px-2.5 rounded-lg hover:bg-rose-500/10 group"
-              title={t("detail.reportTitle")}
-            >
-              <Flag className="w-3.5 h-3.5 text-gray-500 group-hover:text-rose-400 transition-colors" />
-              <span>{t("detail.reportCopyright")}</span>
-            </button>
+          {/* CID IPFS + Reporte de Copyright en Desktop (debajo de Compra/Descarga) */}
+          <div className="hidden lg:block space-y-4">
+            {ipfsAndReportSection}
           </div>
+        </div>
+
+        {/* COLUMNA IZQUIERDA ABAJO (order-3): Descripción Completa del Modelo debajo de la Galería */}
+        <div className="order-3 lg:col-span-7 lg:col-start-1 lg:row-start-2 rounded-2xl bg-gray-900 p-6 sm:p-8 shadow-xl space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+            {t("detail.descriptionTitle")}
+          </h3>
+          <p className="text-sm text-gray-300 leading-relaxed whitespace-pre-line">
+            {model.description}
+          </p>
+        </div>
+
+        {/* CID IPFS + Reporte de Copyright en Mobile (order-4, debajo de la Descripción) */}
+        <div className="order-4 lg:hidden rounded-2xl bg-gray-900 p-5 shadow-xl space-y-4">
+          {ipfsAndReportSection}
         </div>
       </div>
     </div>
