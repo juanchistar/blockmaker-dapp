@@ -167,6 +167,7 @@ const resources = {
           noCategory: "Debes seleccionar una categoría para tu diseño.",
           shortDescription:
             "La descripción es obligatoria y debe tener al menos 50 caracteres (incluye detalles como altura de capa, infill y soportes recomendados).",
+          invalidPrice: "Ingresá un precio mayor a 0 ETH.",
           pinataMaxUses:
             "Se alcanzó el límite de uso de la clave de Pinata (MAX_USES_EXCEEDED / 403). Por favor renueva tu clave en el panel de Pinata o en las variables de entorno de Vercel.",
         },
@@ -669,6 +670,7 @@ const resources = {
           noCategory: "You must select a category for your design.",
           shortDescription:
             "Description is required and must be at least 50 characters (include details like layer height, infill and recommended supports).",
+          invalidPrice: "Enter a price greater than 0 ETH.",
           pinataMaxUses:
             "Pinata key usage limit reached (MAX_USES_EXCEEDED / 403). Please renew or update your key in the Pinata dashboard or Vercel environment variables.",
         },

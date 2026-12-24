@@ -329,6 +329,24 @@ export default function MintingView({
     }
   };
 
+  const normalizePriceEth = (value) => {
+    let normalized = String(value ?? "").trim().replace(",", ".");
+    if (normalized.startsWith(".")) normalized = `0${normalized}`;
+    if (normalized.endsWith(".")) normalized = normalized.slice(0, -1);
+    return normalized;
+  };
+
+  const normalizedPriceEth = normalizePriceEth(priceEth);
+  const numericPrice = normalizedPriceEth ? Number(normalizedPriceEth) : 0;
+  const isPriceValid = Number.isFinite(numericPrice) && numericPrice > 0;
+
+  const handlePriceChange = (e) => {
+    const raw = e.target.value;
+    if (raw === "" || /^\d*([.,]\d{0,6})?$/.test(raw)) {
+      setPriceEth(raw);
+    }
+  };
+
   const handleUploadAndMint = async (e) => {
     e.preventDefault();
     setErrorMessage("");
@@ -379,6 +397,13 @@ export default function MintingView({
     if (!description || description.trim().length < 50) {
       setErrorMessage(t("mint.errors.shortDescription"));
       toast.error(t("mint.errors.shortDescription"));
+      return;
+    }
+
+    if (!isPriceValid) {
+      const invalidPriceMsg = t("mint.errors.invalidPrice");
+      setErrorMessage(invalidPriceMsg);
+      toast.error(invalidPriceMsg);
       return;
     }
 
@@ -456,7 +481,7 @@ export default function MintingView({
           functionName: "createDesign",
           args: [
             finalMetadataUri,
-            parseEther(priceEth || "0.02"),
+            parseEther(normalizedPriceEth),
             BigInt(parseInt(initialSupply, 10) || 1),
             royaltyBps,
           ],
@@ -563,7 +588,7 @@ export default function MintingView({
           description:
             safeDescription ||
             "Diseño 3D subido a Pinata IPFS desde BlockMaker Studio.",
-          priceEth: priceEth || "0.02",
+          priceEth: normalizedPriceEth,
           royaltyBps: Math.round((parseFloat(royaltyPercent) || 5) * 100),
           totalMinted: parseInt(initialSupply, 10) || 1,
           format: result.format,
@@ -612,9 +637,8 @@ export default function MintingView({
     }
   };
 
-  const numericPrice = parseFloat(priceEth) || 0;
-  const creatorNet = (numericPrice * 0.975).toFixed(4);
-  const blockMakerFee = (numericPrice * 0.025).toFixed(4);
+  const creatorNet = (isPriceValid ? numericPrice * 0.975 : 0).toFixed(4);
+  const blockMakerFee = (isPriceValid ? numericPrice * 0.025 : 0).toFixed(4);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -1073,15 +1097,29 @@ export default function MintingView({
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 {t("mint.price")}
               </label>
-              <input
-                type="number"
-                step="0.001"
-                min="0.0001"
-                required
-                value={priceEth}
-                onChange={(e) => setPriceEth(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
-              />
+              <div className="relative flex items-center">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0.005"
+                  value={priceEth}
+                  onChange={handlePriceChange}
+                  aria-invalid={!isPriceValid}
+                  className={`w-full pl-3.5 pr-12 py-2.5 rounded-xl bg-slate-900 border text-white text-sm font-mono focus:outline-none transition ${
+                    !isPriceValid
+                      ? "border-rose-500/70 focus:border-rose-400"
+                      : "border-slate-700 focus:border-indigo-500"
+                  }`}
+                />
+                <span className="absolute right-3.5 text-xs font-mono font-semibold text-slate-400 pointer-events-none select-none">
+                  ETH
+                </span>
+              </div>
+              {!isPriceValid && (
+                <p className="mt-1.5 text-[11px] text-rose-400">
+                  {t("mint.errors.invalidPrice")}
+                </p>
+              )}
             </div>
 
             <div>
