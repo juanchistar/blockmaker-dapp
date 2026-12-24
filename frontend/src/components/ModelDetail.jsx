@@ -50,6 +50,22 @@ import { useEthPrice } from "../hooks/useEthPrice";
 // Caché global en memoria de URLs de imágenes validadas exitosamente en la sesión
 const globalLoadedPhotosCache = new Set();
 
+function formatEthDisplay(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return "0.0000";
+  if (num >= 0.01) return num.toFixed(4);
+  const fixed6 = num.toFixed(6);
+  if (Number(fixed6) === 0) {
+    return num.toFixed(8).replace(/0+$/, "");
+  }
+  const [intPart, decPart = ""] = fixed6.split(".");
+  let trimmedDec = decPart.replace(/0+$/, "");
+  if (trimmedDec.length < 4) {
+    trimmedDec = trimmedDec.padEnd(4, "0");
+  }
+  return `${intPart}.${trimmedDec}`;
+}
+
 function formatFileSize(design) {
   if (!design) return null;
   if (design.fileSizeFormatted) return design.fileSizeFormatted;
@@ -99,8 +115,8 @@ export default function ModelDetail({
 
   const [viewMode, setViewMode] = useState("photos"); // "photos" | "3d"
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
-  const [photoStageMap, setPhotoStageMap] = useState({}); // { [idx]: 0 (primary) | 1 (secondary ipfs.io) | 2 (failed) }
-  const [photoLoadedMap, setPhotoLoadedMap] = useState({});
+  const [photoStates, setPhotoStates] = useState({}); // { [idx]: { stage: number, loaded: boolean } }
+  const userSelectedPhotoRef = useRef(false);
   const imgRef = useRef(null);
   const [licenseAmount, setLicenseAmount] = useState(1);
   const [fetchedModel, setFetchedModel] = useState(null);
@@ -171,9 +187,9 @@ export default function ModelDetail({
 
   // Reiniciar estado de fotos y priorizar fotos reales únicamente al cambiar de modelo (id)
   useEffect(() => {
+    userSelectedPhotoRef.current = false;
     setActivePhotoIdx(0);
-    setPhotoStageMap({});
-    setPhotoLoadedMap({});
+    setPhotoStates({});
     const hasAnyPhotos =
       (Array.isArray(model?.photos) && model.photos.length > 0) ||
       (Array.isArray(model?.photoUris) && model.photoUris.length > 0) ||
@@ -357,60 +373,111 @@ export default function ModelDetail({
   const safeActiveIdx =
     activePhotoIdx < resolvedPhotos.length ? activePhotoIdx : 0;
   const activePhotoEntry = resolvedPhotos[safeActiveIdx] || null;
-  const activeStage = photoStageMap[safeActiveIdx] || 0;
-  const isActiveLoaded = Boolean(photoLoadedMap[safeActiveIdx]);
+  const activePhotoState = photoStates[safeActiveIdx] || { stage: 0, loaded: false };
+  const activeStage = activePhotoState.stage;
+  const isActiveLoaded = Boolean(activePhotoState.loaded);
+  const activeMaxStages = activePhotoEntry?.urls?.length || 1;
+  const isActiveFailed = hasPhotos && activeStage >= activeMaxStages;
   const activeDisplayUrl =
     activePhotoEntry?.urls && activeStage < activePhotoEntry.urls.length
       ? activePhotoEntry.urls[activeStage]
       : "";
 
-  const handlePhotoError = useCallback((idx, entry) => {
-    const maxStages = entry?.urls?.length || 1;
-    setPhotoStageMap((prev) => {
-      const currentStage = prev[idx] || 0;
-      if (currentStage < maxStages - 1) {
-        return { ...prev, [idx]: currentStage + 1 };
+  const handlePhotoLoad = useCallback((idx, loadedUrl, loadedStage) => {
+    if (loadedUrl) {
+      globalLoadedPhotosCache.add(loadedUrl);
+    }
+    setPhotoStates((prev) => {
+      const current = prev[idx] || { stage: 0, loaded: false };
+      if (typeof loadedStage === "number" && current.stage !== loadedStage) {
+        return prev;
       }
-      return { ...prev, [idx]: 999 };
-    });
-    setPhotoLoadedMap((prev) => {
-      const currentStage = prev[idx] || 0;
-      if (currentStage < maxStages - 1) {
-        return { ...prev, [idx]: false };
-      }
-      return { ...prev, [idx]: true };
+      if (current.loaded) return prev;
+      return { ...prev, [idx]: { stage: current.stage, loaded: true } };
     });
   }, []);
 
-  // Verificación reactiva de caché y carrera rápida entre gateways de IPFS
+  const handlePhotoError = useCallback((idx, entry, failedStage) => {
+    const maxStages = entry?.urls?.length || 1;
+    setPhotoStates((prev) => {
+      const current = prev[idx] || { stage: 0, loaded: false };
+      if (current.loaded) return prev;
+      if (typeof failedStage === "number" && current.stage !== failedStage) {
+        return prev;
+      }
+      if (current.stage < maxStages - 1) {
+        return { ...prev, [idx]: { stage: current.stage + 1, loaded: false } };
+      }
+      return { ...prev, [idx]: { stage: maxStages, loaded: false } };
+    });
+  }, []);
+
+  // Verificación reactiva de caché y fallback automático entre gateways IPFS si el actual tarda
   useEffect(() => {
     if (!activeDisplayUrl || isActiveLoaded) return;
 
     // 1. Si la URL ya se cargó en la sesión, marcar de inmediato (0 ms de spinner)
     if (globalLoadedPhotosCache.has(activeDisplayUrl)) {
-      setPhotoLoadedMap((prev) => (prev[safeActiveIdx] ? prev : { ...prev, [safeActiveIdx]: true }));
+      handlePhotoLoad(safeActiveIdx, activeDisplayUrl, activeStage);
       return;
     }
 
     // 2. Si el elemento img ya completó la carga por caché del navegador
     if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
-      globalLoadedPhotosCache.add(activeDisplayUrl);
-      setPhotoLoadedMap((prev) => (prev[safeActiveIdx] ? prev : { ...prev, [safeActiveIdx]: true }));
+      handlePhotoLoad(safeActiveIdx, activeDisplayUrl, activeStage);
       return;
     }
 
-    // 3. Carrera rápida: Timeout de 2.2 segundos para alternar al siguiente gateway si el actual no responde
+    // 3. Fallback automático: si el gateway actual queda pendiente, alternar al siguiente gateway IPFS
     const timer = setTimeout(() => {
-      setPhotoLoadedMap((loadedMap) => {
-        if (!loadedMap[safeActiveIdx]) {
-          handlePhotoError(safeActiveIdx, activePhotoEntry);
-        }
-        return loadedMap;
-      });
-    }, 2200);
+      handlePhotoError(safeActiveIdx, activePhotoEntry, activeStage);
+    }, 3500);
 
     return () => clearTimeout(timer);
-  }, [activeDisplayUrl, safeActiveIdx, isActiveLoaded, handlePhotoError, activePhotoEntry]);
+  }, [
+    activeDisplayUrl,
+    safeActiveIdx,
+    activeStage,
+    isActiveLoaded,
+    handlePhotoLoad,
+    handlePhotoError,
+    activePhotoEntry,
+  ]);
+
+  // Si la imagen inicial falla en todos los gateways pero hay otras miniaturas válidas, mostrar la primera disponible
+  useEffect(() => {
+    if (
+      !hasPhotos ||
+      !isActiveFailed ||
+      userSelectedPhotoRef.current ||
+      resolvedPhotos.length <= 1
+    ) {
+      return;
+    }
+
+    const firstLoadedIdx = resolvedPhotos.findIndex((entry, idx) => {
+      if (idx === safeActiveIdx) return false;
+      const st = photoStates[idx] || { stage: 0, loaded: false };
+      const maxStages = entry?.urls?.length || 1;
+      return st.loaded && st.stage < maxStages;
+    });
+
+    if (firstLoadedIdx !== -1) {
+      setActivePhotoIdx(firstLoadedIdx);
+      return;
+    }
+
+    const firstPendingIdx = resolvedPhotos.findIndex((entry, idx) => {
+      if (idx === safeActiveIdx) return false;
+      const st = photoStates[idx] || { stage: 0, loaded: false };
+      const maxStages = entry?.urls?.length || 1;
+      return st.stage < maxStages;
+    });
+
+    if (firstPendingIdx !== -1) {
+      setActivePhotoIdx(firstPendingIdx);
+    }
+  }, [hasPhotos, isActiveFailed, resolvedPhotos, photoStates, safeActiveIdx]);
 
   if (isModerated) {
     return (
@@ -494,11 +561,12 @@ export default function ModelDetail({
   const fileSizeBadge = formatFileSize(model);
 
   const unitPrice = parseFloat(model.priceEth) || 0;
-  const totalPrice = (unitPrice * licenseAmount).toFixed(4);
-  const creatorProceeds = (unitPrice * licenseAmount * 0.975).toFixed(4);
-  const marketplaceFee = (unitPrice * licenseAmount * 0.025).toFixed(4);
+  const totalAmount = unitPrice * licenseAmount;
+  const totalPrice = formatEthDisplay(totalAmount);
+  const creatorProceeds = formatEthDisplay(totalAmount * 0.975);
+  const marketplaceFee = formatEthDisplay(totalAmount * 0.025);
   const unitPriceUsd = formatUsd(unitPrice);
-  const totalPriceUsd = formatUsd(unitPrice * licenseAmount);
+  const totalPriceUsd = formatUsd(totalAmount);
 
   const handleReportCopyright = () => {
     toast(
@@ -647,15 +715,11 @@ export default function ModelDetail({
                       src={activeDisplayUrl}
                       alt={model.title}
                       loading="lazy"
-                      onLoad={() => {
-                        globalLoadedPhotosCache.add(activeDisplayUrl);
-                        setPhotoLoadedMap((prev) => ({
-                          ...prev,
-                          [safeActiveIdx]: true,
-                        }));
-                      }}
+                      onLoad={() =>
+                        handlePhotoLoad(safeActiveIdx, activeDisplayUrl, activeStage)
+                      }
                       onError={() =>
-                        handlePhotoError(safeActiveIdx, activePhotoEntry)
+                        handlePhotoError(safeActiveIdx, activePhotoEntry, activeStage)
                       }
                       className={`max-h-full max-w-full object-contain transition-opacity duration-300 ${
                         isActiveLoaded ? "opacity-100" : "opacity-0"
@@ -680,13 +744,9 @@ export default function ModelDetail({
                       <button
                         type="button"
                         onClick={() => {
-                          setPhotoStageMap((prev) => ({
+                          setPhotoStates((prev) => ({
                             ...prev,
-                            [safeActiveIdx]: 0,
-                          }));
-                          setPhotoLoadedMap((prev) => ({
-                            ...prev,
-                            [safeActiveIdx]: false,
+                            [safeActiveIdx]: { stage: 0, loaded: false },
                           }));
                         }}
                         className="px-3.5 py-1.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-semibold transition"
@@ -709,7 +769,8 @@ export default function ModelDetail({
               {resolvedPhotos.length > 1 && (
                 <div className="flex items-center justify-center gap-2.5">
                   {resolvedPhotos.map((entry, idx) => {
-                    const thumbStage = photoStageMap[idx] || 0;
+                    const thumbState = photoStates[idx] || { stage: 0, loaded: false };
+                    const thumbStage = thumbState.stage;
                     const thumbUrl =
                       entry.urls && thumbStage < entry.urls.length
                         ? entry.urls[thumbStage]
@@ -719,7 +780,10 @@ export default function ModelDetail({
                       <button
                         key={`photo-thumb-${idx}-${entry.primaryUrl || idx}`}
                         type="button"
-                        onClick={() => setActivePhotoIdx(idx)}
+                        onClick={() => {
+                          userSelectedPhotoRef.current = true;
+                          setActivePhotoIdx(idx);
+                        }}
                         className={`w-16 h-16 rounded-xl overflow-hidden bg-gray-950 transition ${
                           idx === safeActiveIdx
                             ? "ring-2 ring-cyan-400 scale-105"
@@ -728,10 +792,16 @@ export default function ModelDetail({
                       >
                         {!isThumbFailed ? (
                           <img
+                            key={`thumb-img-${idx}-${thumbUrl}`}
                             src={thumbUrl}
                             alt={`${model.title} ${idx + 1}`}
                             loading="lazy"
-                            onError={() => handlePhotoError(idx, entry)}
+                            onLoad={() =>
+                              handlePhotoLoad(idx, thumbUrl, thumbStage)
+                            }
+                            onError={() =>
+                              handlePhotoError(idx, entry, thumbStage)
+                            }
                             className="w-full h-full object-cover"
                           />
                         ) : (
