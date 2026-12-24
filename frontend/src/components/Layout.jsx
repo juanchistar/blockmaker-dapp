@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from "react";
-import { Link, useLocation } from "react-router-dom";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useAccount, useDisconnect, useChainId, useSwitchChain } from "wagmi";
@@ -56,6 +56,8 @@ export default function Layout({
   children,
 }) {
   const location = useLocation();
+  const navigationType = useNavigationType();
+  const mainRef = useRef(null);
   const { t, i18n } = useTranslation();
   const currentLang = (i18n.resolvedLanguage || i18n.language || "es").slice(0, 2);
   const toggleLanguage = () =>
@@ -102,6 +104,36 @@ export default function Layout({
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
+  // Cerrar barra de búsqueda móvil al navegar y resetear scroll a (0,0) en navegaciones PUSH/REPLACE
+  // preservando el scrollRestoration nativo del navegador al usar el botón Atrás (POP).
+  useEffect(() => {
+    setMobileSearchOpen(false);
+  }, [location.pathname]);
+
+  useLayoutEffect(() => {
+    if (typeof window === "undefined") return;
+    if ("scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "auto";
+    }
+    if (navigationType === "POP") return;
+
+    const resetScroll = () => {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+      if (mainRef.current) {
+        mainRef.current.scrollTop = 0;
+        mainRef.current.querySelectorAll?.(".overflow-y-auto").forEach((el) => {
+          el.scrollTop = 0;
+        });
+      }
+    };
+
+    resetScroll();
+    const rafId = window.requestAnimationFrame(resetScroll);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [location.pathname, navigationType]);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
 
   // Estado persistente en localStorage para el colapso de la barra lateral (estilo MakerWorld)
@@ -943,7 +975,10 @@ export default function Layout({
           </div>
         )}
 
-        <main className="flex-1 max-w-[1440px] w-full mx-auto px-5 sm:px-8 lg:px-10 py-8">
+        <main
+          ref={mainRef}
+          className="flex-1 max-w-[1440px] w-full mx-auto px-5 sm:px-8 lg:px-10 py-8"
+        >
           {children}
         </main>
 

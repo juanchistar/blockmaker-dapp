@@ -45,7 +45,18 @@ export default function App() {
       console.warn("[App] Error al procesar parámetro de referido ref:", e);
     }
   }, []);
-  const [activeTab, setActiveTab] = useState("home");
+  const [activeTab, setActiveTab] = useState(() =>
+    location.pathname === "/marketplace" ? "marketplace" : "home"
+  );
+
+  // Sincronizar activeTab cuando cambia la ruta entre / y /marketplace (incluyendo botón Atrás/Adelante)
+  useEffect(() => {
+    if (location.pathname === "/marketplace") {
+      setActiveTab("marketplace");
+    } else if (location.pathname === "/" && activeTab === "marketplace") {
+      setActiveTab("home");
+    }
+  }, [location.pathname]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Para usted");
   const [selectedCreator, setSelectedCreator] = useState(null);
@@ -86,7 +97,11 @@ export default function App() {
   const handleSelectTab = (tabId) => {
     setSelectedCreator(null);
     setActiveTab(tabId);
-    if (location.pathname !== "/") {
+    if (tabId === "marketplace") {
+      if (location.pathname !== "/marketplace") {
+        navigate("/marketplace");
+      }
+    } else if (location.pathname !== "/") {
       navigate("/");
     }
   };
@@ -209,7 +224,7 @@ export default function App() {
             contractAddress={contractAddress}
             localMintedDesigns={localMintedDesigns}
             onlyOwned={activeTab === "purchases" && !isSpecialRoute}
-            showHero={activeTab === "home" && !isSpecialRoute}
+            showHero={activeTab === "home" && location.pathname === "/" && !isSpecialRoute}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             selectedCategory={selectedCategory}

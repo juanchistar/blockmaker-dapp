@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
+import { useParams, Link, useNavigate, useNavigationType } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAccount, usePublicClient, useChainId } from "wagmi";
 import { formatEther } from "viem";
@@ -78,6 +78,15 @@ export default function ModelDetail({
   const { t } = useTranslation();
   const { id } = useParams();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
+
+  // Asegurar que la vista de detalle /model/:id abra siempre desde arriba (0,0)
+  useLayoutEffect(() => {
+    if (typeof window === "undefined" || navigationType === "POP") return;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+  }, [id, navigationType]);
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
   const isWrongNetwork = Boolean(

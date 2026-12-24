@@ -93,6 +93,7 @@ export default function MarketplaceView({
   contractAddress = CONTRACT_ADDRESS,
   localMintedDesigns = [],
   onlyOwned = false,
+  showHero = true,
   searchQuery = "",
   onSearchChange,
   selectedCategory: propSelectedCategory,
@@ -660,7 +661,7 @@ export default function MarketplaceView({
         </button>
       </div>
 
-      {/* 1. HERO SECTION SIMPLIFICADO (rounded-2xl) SIN BORDES RÍGIDOS */}
+      {/* 1. HERO SECTION SIMPLIFICADO (solo en Home "/", oculto en Marketplace "/marketplace") */}
       {onlyOwned ? (
         <div className="rounded-2xl bg-gradient-to-r from-emerald-950/50 via-gray-900 to-gray-900 p-7 sm:p-10 shadow-lg">
           <h1 className="text-2xl sm:text-3xl font-bold text-white">
@@ -670,7 +671,7 @@ export default function MarketplaceView({
             {t("market.libraryDesc")}
           </p>
         </div>
-      ) : (
+      ) : showHero ? (
         <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-950/80 via-gray-900 to-gray-900 p-7 sm:p-10 shadow-lg border border-indigo-500/20">
           {/* Halo ambiental CSS ligero (reemplaza Canvas WebGL duplicado en el Hero) */}
           <div
@@ -740,7 +741,7 @@ export default function MarketplaceView({
             )}
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* 3. FILA HORIZONTAL DESPLAZABLE DE CHIPS DE CATEGORÍAS */}
       {!onlyOwned && (
