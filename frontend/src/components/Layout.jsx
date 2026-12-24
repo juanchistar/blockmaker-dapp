@@ -607,7 +607,7 @@ export default function Layout({
         }`}
       >
         {/* Navegación Principal */}
-        <div className={`p-4 ${isSidebarCollapsed ? "lg:px-2" : ""} space-y-6 overflow-y-auto`}>
+        <div className={`p-4 ${isSidebarCollapsed ? "lg:px-2" : ""} space-y-6 overflow-y-auto sidebar-scroll`}>
           {/* Bloque Wallet + Idioma + Red dentro del menú hamburguesa en mobile */}
           <div className="lg:hidden space-y-2.5 pb-4 border-b border-gray-800">
             <div className="flex items-center justify-between gap-2">
