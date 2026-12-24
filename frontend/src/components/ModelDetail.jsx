@@ -45,6 +45,7 @@ import {
   isModelSaved,
   toggleSaveModel,
 } from "../services/interactionsService";
+import { useEthPrice } from "../hooks/useEthPrice";
 
 // Caché global en memoria de URLs de imágenes validadas exitosamente en la sesión
 const globalLoadedPhotosCache = new Set();
@@ -76,6 +77,7 @@ export default function ModelDetail({
   onDownload,
 }) {
   const { t } = useTranslation();
+  const { formatUsd } = useEthPrice();
   const { id } = useParams();
   const navigate = useNavigate();
   const navigationType = useNavigationType();
@@ -495,6 +497,8 @@ export default function ModelDetail({
   const totalPrice = (unitPrice * licenseAmount).toFixed(4);
   const creatorProceeds = (unitPrice * licenseAmount * 0.975).toFixed(4);
   const marketplaceFee = (unitPrice * licenseAmount * 0.025).toFixed(4);
+  const unitPriceUsd = formatUsd(unitPrice);
+  const totalPriceUsd = formatUsd(unitPrice * licenseAmount);
 
   const handleReportCopyright = () => {
     toast(
@@ -882,9 +886,14 @@ export default function ModelDetail({
                 <span className="text-xs text-gray-400 block">
                   {t("detail.priceLabel")}
                 </span>
-                <span className="text-2xl sm:text-3xl font-extrabold text-white">
+                <span className="text-2xl sm:text-3xl font-extrabold text-white block">
                   {model.priceEth} ETH
                 </span>
+                {unitPriceUsd && (
+                  <span className="text-xs font-mono text-gray-400 block mt-0.5">
+                    {unitPriceUsd}
+                  </span>
+                )}
               </div>
               <span className="text-xs text-gray-400">
                 {t("detail.licensesMinted", { count: model.totalMinted || 1 })}
@@ -959,9 +968,16 @@ export default function ModelDetail({
                 </div>
 
                 <div className="p-3 rounded-xl bg-gray-900/90 text-xs space-y-1">
-                  <div className="flex justify-between font-semibold text-white">
+                  <div className="flex justify-between gap-2 font-semibold text-white">
                     <span>{t("detail.totalToPay")}</span>
-                    <span>{totalPrice} ETH</span>
+                    <span className="text-right">
+                      {totalPrice} ETH
+                      {totalPriceUsd ? (
+                        <span className="text-[11px] font-mono font-normal text-gray-400 ml-1.5">
+                          ({totalPriceUsd})
+                        </span>
+                      ) : null}
+                    </span>
                   </div>
                   <div className="flex justify-between text-emerald-400/90 text-[11px]">
                     <span>{t("detail.creatorProceeds")}</span>

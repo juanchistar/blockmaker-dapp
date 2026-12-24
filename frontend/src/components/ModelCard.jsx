@@ -28,6 +28,7 @@ import {
   isModelSaved,
   toggleSaveModel,
 } from "../services/interactionsService";
+import { useEthPrice } from "../hooks/useEthPrice";
 
 /**
  * Formatea bytes o cadena de peso de archivo (ej. "1.4 MB" o "556 KB")
@@ -68,6 +69,7 @@ export default function ModelCard({
   onSelectCreator,
 }) {
   const { t } = useTranslation();
+  const { formatUsd } = useEthPrice();
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
   const isWrongNetwork = Boolean(
@@ -224,6 +226,7 @@ export default function ModelCard({
   };
 
   const fileSizeLabel = formatFileSizeBadge(design);
+  const priceUsdEstimate = formatUsd(design.priceEth);
 
   return (
     <div className="catalog-card rounded-2xl bg-gray-900 hover:bg-gray-900/95 transition-colors duration-200 flex flex-col overflow-hidden shadow-lg hover:shadow-xl">
@@ -403,7 +406,7 @@ export default function ModelCard({
       {/* Información del Producto */}
       <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               {design.category && (
                 <span className="px-2 py-0.5 rounded-md bg-gray-800 text-gray-300 text-[11px]">
@@ -416,9 +419,16 @@ export default function ModelCard({
                 </span>
               )}
             </div>
-            <span className="text-sm font-bold text-white shrink-0">
-              {design.priceEth} ETH
-            </span>
+            <div className="text-right shrink-0">
+              <span className="text-sm font-bold text-white block leading-tight">
+                {design.priceEth} ETH
+              </span>
+              {priceUsdEstimate && (
+                <span className="text-[11px] font-mono text-gray-400 block leading-tight mt-0.5">
+                  {priceUsdEstimate}
+                </span>
+              )}
+            </div>
           </div>
 
           <Link

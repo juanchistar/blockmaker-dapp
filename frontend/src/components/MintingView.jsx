@@ -54,12 +54,14 @@ import {
   switchToSoneiumMinato,
   SONEIUM_MINATO_CHAIN_ID,
 } from "../utils/networkSwitch";
+import { useEthPrice } from "../hooks/useEthPrice";
 
 export default function MintingView({
   contractAddress = CONTRACT_ADDRESS,
   onDesignMinted,
 }) {
   const { t } = useTranslation();
+  const { formatUsd } = useEthPrice();
   const navigate = useNavigate();
   const isContractDeployed = isValidContractAddress(contractAddress);
   const { address, isConnected } = useAccount();
@@ -639,6 +641,8 @@ export default function MintingView({
 
   const creatorNet = (isPriceValid ? numericPrice * 0.975 : 0).toFixed(4);
   const blockMakerFee = (isPriceValid ? numericPrice * 0.025 : 0).toFixed(4);
+  const priceUsdEstimate = isPriceValid ? formatUsd(numericPrice) : null;
+  const creatorNetUsd = isPriceValid ? formatUsd(numericPrice * 0.975) : null;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -1115,11 +1119,15 @@ export default function MintingView({
                   ETH
                 </span>
               </div>
-              {!isPriceValid && (
+              {!isPriceValid ? (
                 <p className="mt-1.5 text-[11px] text-rose-400">
                   {t("mint.errors.invalidPrice")}
                 </p>
-              )}
+              ) : priceUsdEstimate ? (
+                <p className="mt-1.5 text-[11px] font-mono text-slate-400">
+                  {priceUsdEstimate}
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -1158,9 +1166,16 @@ export default function MintingView({
             <div className="font-semibold text-slate-200 mb-1">
               {t("mint.feeSplitTitle")}
             </div>
-            <div className="flex justify-between text-emerald-400">
+            <div className="flex justify-between gap-2 text-emerald-400">
               <span>{t("mint.creatorShareLabel")}</span>
-              <span className="font-mono font-semibold">{creatorNet} Testnet ETH</span>
+              <span className="font-mono font-semibold text-right">
+                {creatorNet} Testnet ETH
+                {creatorNetUsd ? (
+                  <span className="text-emerald-300/80 font-normal">
+                    {" "}· {creatorNetUsd}
+                  </span>
+                ) : null}
+              </span>
             </div>
             <div className="flex justify-between text-indigo-400">
               <span>{t("mint.marketplaceFeeLabel")}</span>
