@@ -63,6 +63,7 @@ export default function Missions({
     progressPercentage,
     handleClaim,
     verifyingMissionId,
+    isLoadingServerData,
     referralsCount,
     referredBy,
   } = useMissions({
@@ -93,7 +94,7 @@ export default function Missions({
 
             <div className="flex items-baseline gap-3">
               <h3 className="text-4xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 font-mono tracking-tight">
-                {totalPoints.toLocaleString()}
+                {isLoadingServerData ? "—" : totalPoints.toLocaleString()}
               </h3>
               <span className="text-sm sm:text-base font-bold text-gray-300">
                 {t("profile.pointsLabel", { defaultValue: "Puntos de Reputación" })}

@@ -343,7 +343,7 @@ export function useMissions({
   const [isValidatingOnChain, setIsValidatingOnChain] = useState(false);
   const [verifyingMissionId, setVerifyingMissionId] = useState(null);
 
-  const targetWallet = (walletAddress || connectedAccount || "").toLowerCase();
+  const targetWallet = (walletAddress || connectedAccount || "").trim().toLowerCase();
   const prevConnectedRef = useRef({
     wallet: connectedAccount ? connectedAccount.toLowerCase() : "",
     isConnected: Boolean(isConnected),
@@ -386,7 +386,13 @@ export function useMissions({
 
   // 1.b Hidratar datos de Supabase public.leaderboard para unificar puntaje y misiones completadas
   useEffect(() => {
-    if (!targetWallet || !isSupabaseConfigured() || !supabase) return;
+    // Limpiar serverData inmediatamente al cambiar de wallet para evitar valores stale de otro perfil
+    setServerData(null);
+
+    if (!targetWallet || !isSupabaseConfigured() || !supabase) {
+      setIsLoadingServerData(false);
+      return;
+    }
 
     let isMounted = true;
     setIsLoadingServerData(true);
@@ -395,12 +401,29 @@ export function useMissions({
       try {
         const { data, error } = await supabase
           .from("leaderboard")
-          .select("wallet_address, points, mints_count, purchases_count, completed_quests, referrals_count, referred_by")
+          .select("wallet_address, points, mints_count, purchases_count, completed_quests, referrals_count, referred_by, updated_at")
           .eq("wallet_address", targetWallet)
           .maybeSingle();
 
         if (error) {
           console.warn("[useMissions] Error al consultar leaderboard en Supabase:", error);
+          return;
+        }
+
+        if (!isMounted) return;
+
+        if (!data) {
+          setServerData({
+            walletAddress: targetWallet,
+            points: 0,
+            mintsCount: 0,
+            purchasesCount: 0,
+            completedQuests: [],
+            referralsCount: 0,
+            referredBy: null,
+            updatedAt: null,
+            existsInDb: false,
+          });
           return;
         }
 
@@ -411,12 +434,15 @@ export function useMissions({
           const serverCompletedSet = new Set(completedQuestsArray);
 
           setServerData({
+            walletAddress: String(data.wallet_address || targetWallet).trim().toLowerCase(),
             points: Number(data.points) || 0,
             mintsCount: Number(data.mints_count) || 0,
             purchasesCount: Number(data.purchases_count) || 0,
             completedQuests: completedQuestsArray,
             referralsCount: Number(data.referrals_count) || 0,
-            referredBy: data.referred_by || null,
+            referredBy: data.referred_by ? String(data.referred_by).trim().toLowerCase() : null,
+            updatedAt: data.updated_at || null,
+            existsInDb: true,
           });
 
           // Si Supabase contiene misiones completadas no marcadas localmente, sincronizarlas
@@ -499,22 +525,36 @@ export function useMissions({
             })();
           }
 
-          if (completedQuestsArray.length > 0) {
+          if (completedQuestsArray.length > 0 || data) {
             setMissions((prev) => {
               let hasChanges = false;
               const merged = prev.map((m) => {
                 // Misiones diarias 8 (Daily Check-in) y 11 (Daily Web3 Login):
-                // Si HOY no han sido completadas localmente, NUNCA deben sobreescribirse como completadas desde el historial de Supabase
-                if (m.id === 8 && !isCheckinDoneToday) {
-                  return { ...m, isCompleted: false, status: "Reclamar" };
+                // Completadas hoy solo si figura el token diario de hoy en Supabase o check local de hoy
+                if (m.id === 8) {
+                  const doneToday = serverCompletedSet.has(checkinDailyToken) || isCheckinDoneToday;
+                  if (m.isCompleted !== doneToday) hasChanges = true;
+                  return doneToday
+                    ? { ...m, isCompleted: true, status: "Completada" }
+                    : { ...m, isCompleted: false, status: "Reclamar" };
                 }
-                if (m.id === 11 && !isWeb3LoginDoneToday) {
-                  return { ...m, isCompleted: false, status: "Reclamar" };
+                if (m.id === 11) {
+                  const doneToday = serverCompletedSet.has(web3LoginDailyToken) || isWeb3LoginDoneToday;
+                  if (m.isCompleted !== doneToday) hasChanges = true;
+                  return doneToday
+                    ? { ...m, isCompleted: true, status: "Completada" }
+                    : { ...m, isCompleted: false, status: "Reclamar" };
                 }
 
-                if (serverCompletedSet.has(String(m.id)) && !m.isCompleted) {
+                const serverCompleted = serverCompletedSet.has(String(m.id));
+                if (serverCompleted && !m.isCompleted) {
                   hasChanges = true;
                   return { ...m, isCompleted: true, status: "Completada" };
+                }
+                // Evitar estados stale en localStorage que no existen en public.leaderboard
+                if (!serverCompleted && m.isCompleted && m.status !== "Próximamente") {
+                  hasChanges = true;
+                  return { ...m, isCompleted: false, status: "Pendiente" };
                 }
                 return m;
               });
@@ -867,17 +907,17 @@ export function useMissions({
       .reduce((acc, curr) => acc + (Number(curr.points) || 0), 0);
   }, [missions]);
 
-  // Fuente de verdad canónica unificada con Supabase public.leaderboard
+  // Fuente de verdad única y canónica: public.leaderboard en Supabase (misma fuente que /leaderboard).
+  // Evita valores stale inflados desde localStorage o Math.max().
   const totalPoints = useMemo(() => {
-    const mintsPts = Math.max(creatorModels?.length || 0, serverData?.mintsCount || 0) * 100;
-    const purchasesPts = (serverData?.purchasesCount || 0) * 50;
-    const computedTotal = localQuestPoints + mintsPts + purchasesPts;
-
-    if (serverData?.points !== undefined && serverData?.points !== null) {
-      return Math.max(Number(serverData.points), computedTotal);
+    if (serverData && serverData.points !== undefined && serverData.points !== null) {
+      return Number(serverData.points) || 0;
     }
-    return computedTotal;
-  }, [localQuestPoints, serverData, creatorModels]);
+    if (isSupabaseConfigured() && supabase && targetWallet) {
+      return 0;
+    }
+    return localQuestPoints;
+  }, [serverData, targetWallet, localQuestPoints]);
 
   const completedMissionsCount = useMemo(() => {
     return missions.filter((m) => m.isCompleted).length;
@@ -1296,6 +1336,7 @@ export function useMissions({
     inspectedCount,
     maxDownloadsCount,
     isValidatingOnChain,
+    isLoadingServerData,
     referralsCount: serverData?.referralsCount || 0,
     referredBy: serverData?.referredBy || null,
   };

@@ -43,6 +43,20 @@ const SERVER_POINTS = {
     "11": 15,
   },
   quests: {
+    "1": 100,
+    "2": 50,
+    "3": 100,
+    "4": 200,
+    "5": 50,
+    "6": 50,
+    "7": 100,
+    "9": 500,
+    "10": 300,
+    "12": 50,
+    "13": 75,
+    "14": 40,
+    "15": 50,
+    "16": 50,
     "17": 50,
   },
 };
@@ -87,7 +101,7 @@ async function verifyWalletAuth({ walletAddress, signature, message, timestamp, 
     return { ok: false, error: "Signature timestamp is missing or expired." };
   }
 
-  const normalizedWallet = walletAddress.toLowerCase();
+  const normalizedWallet = walletAddress.trim().toLowerCase();
   const lowerMsg = message.toLowerCase();
   const normalizedAction = String(action).toLowerCase();
   const actionMatches =

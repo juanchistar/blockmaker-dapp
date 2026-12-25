@@ -25,7 +25,7 @@ const ADMIN_WALLET = "0xd0f32e59f966e56e57b3d919b82a0b4a9a8Bb081".toLowerCase();
 export default function LeaderboardView() {
   const { t, i18n } = useTranslation();
   const { address } = useAccount();
-  const connectedAddress = address ? address.toLowerCase() : null;
+  const connectedAddress = address ? address.trim().toLowerCase() : null;
 
   const [leaderboardData, setLeaderboardData] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -66,7 +66,12 @@ export default function LeaderboardView() {
         return;
       }
 
-      setLeaderboardData(data || []);
+      const normalizedRows = (data || []).map((row) => ({
+        ...row,
+        wallet_address: String(row.wallet_address || "").trim().toLowerCase(),
+        points: Number(row.points) || 0,
+      }));
+      setLeaderboardData(normalizedRows);
     } catch (err) {
       console.error("[LeaderboardView] Error al cargar leaderboard:", err);
       setError({
