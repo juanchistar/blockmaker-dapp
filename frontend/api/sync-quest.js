@@ -393,6 +393,9 @@ export default async function handler(req, res) {
       }
     } else if (body.questId !== undefined && body.questId !== null) {
       const qId = String(body.questId);
+      if (SERVER_POINTS.dailyQuest[qId] !== undefined) {
+        return res.status(400).json({ error: "Daily quests must use type=daily_quest." });
+      }
       if (!completedQuestsSet.has(qId)) {
         completedQuestsSet.add(qId);
         const reward = SERVER_POINTS.quests?.[qId] ?? SERVER_POINTS.defaultQuest;
