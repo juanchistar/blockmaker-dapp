@@ -68,8 +68,11 @@ export default function LeaderboardView() {
 
       const normalizedRows = (data || []).map((row) => ({
         ...row,
-        wallet_address: String(row.wallet_address || "").trim().toLowerCase(),
+        wallet_address: row.wallet_address
+          ? String(row.wallet_address).trim().toLowerCase()
+          : null,
         points: Number(row.points) || 0,
+        points_pending: Number(row.points_pending) || 0,
       }));
       setLeaderboardData(normalizedRows);
     } catch (err) {
@@ -146,7 +149,7 @@ export default function LeaderboardView() {
           : 0;
         return [
           index + 1,
-          row.wallet_address,
+          row.wallet_address || `web2:${row.display_name || row.auth_user_id || "no-wallet"}`,
           row.points || 0,
           row.mints_count || 0,
           row.purchases_count || 0,
@@ -300,9 +303,11 @@ export default function LeaderboardView() {
               <div className="my-4 space-y-1">
                 <div className="flex items-center gap-1.5">
                   <p className="font-mono text-sm font-bold text-white truncate">
-                    {top3[1].wallet_address.slice(0, 6)}...{top3[1].wallet_address.slice(-4)}
+                    {top3[1].wallet_address
+                      ? `${top3[1].wallet_address.slice(0, 6)}...${top3[1].wallet_address.slice(-4)}`
+                      : top3[1].display_name || "Creator (Web2)"}
                   </p>
-                  {connectedAddress === top3[1].wallet_address.toLowerCase() && (
+                  {connectedAddress && top3[1].wallet_address && connectedAddress === top3[1].wallet_address.toLowerCase() && (
                     <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
                       {t("leaderboard.youBadge", { defaultValue: "Tú" })}
                     </span>
@@ -342,9 +347,11 @@ export default function LeaderboardView() {
               <div className="my-5 space-y-1">
                 <div className="flex items-center gap-1.5">
                   <p className="font-mono text-base font-black text-white truncate">
-                    {top3[0].wallet_address.slice(0, 6)}...{top3[0].wallet_address.slice(-4)}
+                    {top3[0].wallet_address
+                      ? `${top3[0].wallet_address.slice(0, 6)}...${top3[0].wallet_address.slice(-4)}`
+                      : top3[0].display_name || "Creator (Web2)"}
                   </p>
-                  {connectedAddress === top3[0].wallet_address.toLowerCase() && (
+                  {connectedAddress && top3[0].wallet_address && connectedAddress === top3[0].wallet_address.toLowerCase() && (
                     <span className="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
                       {t("leaderboard.youBadge", { defaultValue: "Tú" })}
                     </span>
@@ -381,9 +388,11 @@ export default function LeaderboardView() {
               <div className="my-4 space-y-1">
                 <div className="flex items-center gap-1.5">
                   <p className="font-mono text-sm font-bold text-white truncate">
-                    {top3[2].wallet_address.slice(0, 6)}...{top3[2].wallet_address.slice(-4)}
+                    {top3[2].wallet_address
+                      ? `${top3[2].wallet_address.slice(0, 6)}...${top3[2].wallet_address.slice(-4)}`
+                      : top3[2].display_name || "Creator (Web2)"}
                   </p>
-                  {connectedAddress === top3[2].wallet_address.toLowerCase() && (
+                  {connectedAddress && top3[2].wallet_address && connectedAddress === top3[2].wallet_address.toLowerCase() && (
                     <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
                       {t("leaderboard.youBadge", { defaultValue: "Tú" })}
                     </span>
@@ -523,7 +532,7 @@ export default function LeaderboardView() {
 
                   return (
                     <tr
-                      key={row.wallet_address || index}
+                      key={row.id || row.wallet_address || row.auth_user_id || index}
                       className={`transition-colors duration-150 ${
                         isUser
                           ? "bg-indigo-950/40 hover:bg-indigo-950/60"
@@ -549,14 +558,24 @@ export default function LeaderboardView() {
                         )}
                       </td>
 
-                      {/* Wallet */}
+                      {/* Wallet / Cuenta híbrida */}
                       <td className="py-3.5 px-4 font-mono">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-gray-200">
                             {row.wallet_address
                               ? `${row.wallet_address.slice(0, 6)}...${row.wallet_address.slice(-4)}`
-                              : "N/A"}
+                              : row.display_name || "Creator (Web2)"}
                           </span>
+
+                          {row.wallet_address ? (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-sans font-semibold text-emerald-300">
+                              {t("auth.walletLinkedBadge")}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[10px] font-sans font-semibold text-cyan-300">
+                              {t("auth.googleNoWalletBadge")}
+                            </span>
+                          )}
 
                           {isUser && (
                             <span className="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
@@ -564,24 +583,28 @@ export default function LeaderboardView() {
                             </span>
                           )}
 
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(row.wallet_address)}
-                            className="p-1 rounded text-gray-500 hover:text-gray-300 transition"
-                            title={t("leaderboard.copyTooltip", { defaultValue: "Copiar wallet" })}
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
+                          {row.wallet_address && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(row.wallet_address)}
+                                className="p-1 rounded text-gray-500 hover:text-gray-300 transition"
+                                title={t("leaderboard.copyTooltip", { defaultValue: "Copiar wallet" })}
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
 
-                          <a
-                            href={`https://soneium-minato.blockscout.com/address/${row.wallet_address}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="p-1 rounded text-gray-500 hover:text-indigo-400 transition"
-                            title={t("leaderboard.blockscoutTooltip", { defaultValue: "Ver en Blockscout" })}
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
+                              <a
+                                href={`https://soneium-minato.blockscout.com/address/${row.wallet_address}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="p-1 rounded text-gray-500 hover:text-indigo-400 transition"
+                                title={t("leaderboard.blockscoutTooltip", { defaultValue: "Ver en Blockscout" })}
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            </>
+                          )}
                         </div>
                       </td>
 
@@ -610,6 +633,11 @@ export default function LeaderboardView() {
                         <span className="text-[10px] text-gray-500">
                           {t("leaderboard.pts", { defaultValue: "pts" })}
                         </span>
+                        {!row.wallet_address && Number(row.points_pending || 0) > 0 && (
+                          <span className="block text-[10px] text-cyan-400/90 font-normal">
+                            +{Number(row.points_pending).toLocaleString()} pend.
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );

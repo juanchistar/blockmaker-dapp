@@ -23,6 +23,9 @@ import ModelCard from "./ModelCard";
 import Missions from "./Missions";
 import ErrorBoundary from "./ErrorBoundary";
 import { isTokenHidden } from "../utils/moderation";
+import { useAuth } from "../context/AuthContext";
+import { supabase, isSupabaseConfigured } from "../services/supabaseClient";
+import { resolveIpfsUrl } from "../services/pinataService";
 
 /**
  * Genera una paleta de colores determinista a partir de la dirección de la wallet del creador
@@ -137,6 +140,94 @@ export default function CreatorProfile({
   // 1. Escucha el Estado de la Wallet (Ruta Protegida)
   const { address: walletAddress, isConnected } = useAccount();
   const connectedAccount = walletAddress;
+  const {
+    user: googleUser,
+    isGoogleAuthenticated,
+    displayName: googleDisplayName,
+    avatarUrl: googleAvatarUrl,
+    hybridProfile,
+    isLinkingWallet,
+    linkWalletToAccount,
+  } = useAuth();
+  const isGoogleOnlyProfile = Boolean(
+    isGoogleAuthenticated && (!isConnected || !walletAddress)
+  );
+  const isWalletLinkedToGoogle = Boolean(
+    isGoogleAuthenticated &&
+      walletAddress &&
+      hybridProfile?.wallet_address &&
+      hybridProfile.wallet_address.toLowerCase() === walletAddress.toLowerCase()
+  );
+  const needsWalletLinkAction = Boolean(
+    isGoogleAuthenticated &&
+      walletAddress &&
+      (!hybridProfile?.wallet_address ||
+        hybridProfile.wallet_address.toLowerCase() !== walletAddress.toLowerCase() ||
+        Number(hybridProfile?.points_pending || 0) > 0)
+  );
+
+  // Cargar modelos Web2 (pending_onchain) del usuario autenticado en Supabase public.models
+  const [web2Models, setWeb2Models] = useState([]);
+  useEffect(() => {
+    if (!isGoogleAuthenticated || !googleUser?.id || !isSupabaseConfigured() || !supabase) {
+      setWeb2Models([]);
+      return;
+    }
+    let mounted = true;
+    supabase
+      .from("models")
+      .select("*")
+      .eq("auth_user_id", googleUser.id)
+      .order("created_at", { ascending: false })
+      .then(({ data }) => {
+        if (!mounted || !Array.isArray(data)) return;
+        const mapped = data.map((row) => {
+          const photos = Array.isArray(row.photo_cids)
+            ? row.photo_cids.map((c) => resolveIpfsUrl(c)).filter(Boolean)
+            : [];
+          return {
+            tokenId: row.id,
+            title: row.title,
+            author: googleDisplayName || "Creator",
+            creatorAddress: row.wallet_address || "",
+            authUserId: row.auth_user_id,
+            description: row.description || "",
+            priceEth: "0",
+            royaltyBps: 0,
+            totalMinted: 0,
+            format: row.file_format || "STL",
+            fileSize: Number(row.file_size) || 0,
+            licenseType:
+              row.access_mode === "personal_free" ? "Personal Free" : "Preview Only",
+            onchainStatus: row.onchain_status || "pending_onchain",
+            accessMode: row.access_mode || "preview_only",
+            fileHash: row.file_hash || "",
+            category: row.category || "Pasatiempo y DIY",
+            originalFileName: row.original_file_name || "",
+            modelCid: row.ipfs_cid || "",
+            modelUrl: resolveIpfsUrl(row.ipfs_cid),
+            image: photos[0] || "",
+            photos,
+            metadataUri: row.metadata_cid ? `ipfs://${row.metadata_cid}` : "",
+            color: "#06B6D4",
+            isDemo: false,
+            ownedByCurrentUser: true,
+          };
+        });
+        setWeb2Models(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [isGoogleAuthenticated, googleUser?.id, googleDisplayName]);
+
+  const combinedCreatorModels = useMemo(() => {
+    if (!web2Models.length) return creatorModels;
+    const existingCids = new Set(creatorModels.map((m) => m.modelCid).filter(Boolean));
+    const uniqueWeb2 = web2Models.filter((m) => !m.modelCid || !existingCids.has(m.modelCid));
+    return [...uniqueWeb2, ...creatorModels];
+  }, [creatorModels, web2Models]);
 
   // 4. Validación de Propietario (solo el dueño puede editar su avatar)
   const isOwner = useMemo(() => {
@@ -217,7 +308,7 @@ export default function CreatorProfile({
     (new URLSearchParams(window.location.search).get("demo") === "true" ||
       window.__BLOCKMAKER_DEMO__ === true);
 
-  if ((!walletAddress || !isConnected) && !isDemo) {
+  if ((!walletAddress || !isConnected) && !isGoogleAuthenticated && !isDemo) {
     return (
       <div className="space-y-6">
         {/* Botón superior para regresar al Marketplace */}
@@ -341,11 +432,12 @@ export default function CreatorProfile({
                     : fullHexAddress || creatorAddress
                 }
               >
-                {avatar ? (
+                {avatar || (isGoogleOnlyProfile && googleAvatarUrl) ? (
                   <img
-                    src={avatar}
-                    alt={`Avatar de ${displayAddress}`}
+                    src={avatar || googleAvatarUrl}
+                    alt={`Avatar de ${isGoogleOnlyProfile ? googleDisplayName : displayAddress}`}
                     className="w-full h-full object-cover rounded-xl"
+                    referrerPolicy="no-referrer"
                   />
                 ) : (
                   <div
@@ -399,16 +491,28 @@ export default function CreatorProfile({
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-mono tracking-tight">
-                  {displayAddress}
+                  {isGoogleOnlyProfile ? googleDisplayName : displayAddress}
                 </h1>
-                <button
-                  type="button"
-                  onClick={handleCopyAddress}
-                  title={t("wallet.copyAddress")}
-                  className="p-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white transition"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </button>
+                {isGoogleOnlyProfile ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-[11px] font-semibold text-cyan-300">
+                    {t("auth.googleNoWalletBadge")}
+                  </span>
+                ) : isWalletLinkedToGoogle ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>{t("auth.walletLinkedBadge")}</span>
+                  </span>
+                ) : null}
+                {!isGoogleOnlyProfile && (
+                  <button
+                    type="button"
+                    onClick={handleCopyAddress}
+                    title={t("wallet.copyAddress")}
+                    className="p-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white transition"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 {fullHexAddress && (
                   <a
                     href={`https://soneium-minato.blockscout.com/address/${fullHexAddress}`}
@@ -438,7 +542,7 @@ export default function CreatorProfile({
           <div className="flex items-center gap-3 self-start sm:self-end">
             <div className="px-4 py-2.5 rounded-xl bg-gray-950/80 text-center">
               <p className="text-lg font-extrabold text-white">
-                {creatorModels.length}
+                {combinedCreatorModels.length}
               </p>
               <p className="text-[11px] text-gray-400">{t("profile.publishedModels")}</p>
             </div>
@@ -452,12 +556,74 @@ export default function CreatorProfile({
         </div>
       </div>
 
+      {/* BANNER PARA VINCULAR WALLET Y UNIFICAR PUNTOS PENDIENTES (Usuarios Google) */}
+      {(isGoogleOnlyProfile || needsWalletLinkAction) && (
+        <div className="rounded-2xl bg-gradient-to-r from-indigo-950/70 via-gray-900 to-cyan-950/40 border border-indigo-500/35 p-5 sm:p-6 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-[11px] font-semibold text-cyan-300">
+                {t("auth.googleNoWalletBadge")}
+              </span>
+              {Number(hybridProfile?.points_pending || 0) > 0 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-[11px] font-mono font-bold text-amber-300">
+                  +{Number(hybridProfile.points_pending).toLocaleString()} pts
+                </span>
+              )}
+            </div>
+            <h3 className="text-sm sm:text-base font-bold text-white">
+              {t("auth.linkWalletBannerTitle")}
+            </h3>
+            <p className="text-xs text-gray-300 max-w-2xl leading-relaxed">
+              {t("auth.linkWalletBannerDesc")}
+            </p>
+          </div>
+
+          <div className="shrink-0">
+            {!walletAddress || !isConnected ? (
+              <ConnectButton.Custom>
+                {({ openConnectModal }) => (
+                  <button
+                    type="button"
+                    onClick={openConnectModal}
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2"
+                  >
+                    <Wallet className="w-4 h-4" />
+                    <span>{t("auth.linkWalletCta")}</span>
+                  </button>
+                )}
+              </ConnectButton.Custom>
+            ) : (
+              <button
+                type="button"
+                disabled={isLinkingWallet}
+                onClick={async () => {
+                  const res = await linkWalletToAccount(walletAddress);
+                  if (res?.success) {
+                    navigate(`/creator/${encodeURIComponent(walletAddress.toLowerCase())}`, {
+                      replace: true,
+                    });
+                  }
+                }}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2"
+              >
+                <Wallet className="w-4 h-4" />
+                <span>
+                  {isLinkingWallet
+                    ? t("auth.linkingWallet")
+                    : t("auth.linkWalletConfirmCta")}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 2. PANEL DE PUNTUACIÓN Y MISIONES DE TESTNET ('Active Tasks & Quests') */}
       <ErrorBoundary>
         <Missions
-          creatorModels={creatorModels}
+          creatorModels={combinedCreatorModels}
           allModels={models}
-          walletAddress={address}
+          walletAddress={isGoogleOnlyProfile ? "" : address}
         />
       </ErrorBoundary>
 
@@ -465,12 +631,12 @@ export default function CreatorProfile({
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-bold text-white flex items-center gap-2">
           <Layers className="w-5 h-5 text-indigo-400" />
-          <span>{t("profile.creatorCatalog", { count: creatorModels.length })}</span>
+          <span>{t("profile.creatorCatalog", { count: combinedCreatorModels.length })}</span>
         </h2>
       </div>
 
       {/* Grid de Modelos del Creador o Estado Vacío */}
-      {creatorModels.length === 0 ? (
+      {combinedCreatorModels.length === 0 ? (
         <div className="rounded-2xl bg-gray-900 p-12 text-center space-y-4 shadow-lg">
           <div className="w-12 h-12 rounded-2xl bg-gray-800 flex items-center justify-center mx-auto text-gray-400">
             <UserX className="w-6 h-6" />
@@ -494,7 +660,7 @@ export default function CreatorProfile({
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-6">
-          {creatorModels.map((design) => (
+          {combinedCreatorModels.map((design) => (
             <ModelCard
               key={`${design.tokenId}-${design.title}`}
               design={design}

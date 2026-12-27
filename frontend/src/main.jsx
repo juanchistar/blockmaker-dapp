@@ -9,6 +9,7 @@ import "./index.css";
 import "./i18n";
 import App from "./App";
 import { wagmiConfig } from "./config/wagmi";
+import { AuthProvider } from "./context/AuthContext";
 
 const queryClient = new QueryClient();
 
@@ -24,7 +25,9 @@ ReactDOM.createRoot(document.getElementById("root")).render(
               borderRadius: "large",
             })}
           >
-            <App />
+            <AuthProvider>
+              <App />
+            </AuthProvider>
           </RainbowKitProvider>
         </QueryClientProvider>
       </WagmiProvider>

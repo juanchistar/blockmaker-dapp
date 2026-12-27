@@ -949,7 +949,43 @@ export default function ModelDetail({
             </div>
           </div>
 
-          {/* Bloque Destacado: Precio + Botón de Comprar o Descargar (inmediatamente debajo de PRINT PROFILE) */}
+          {/* Bloque Destacado: Precio + Botón de Comprar o Descargar (o Modo Web2 pending_onchain) */}
+          {model.onchainStatus === "pending_onchain" ? (
+            <div className="rounded-2xl bg-gray-950 p-5 space-y-4 shadow-inner border border-cyan-500/25">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-[11px] font-semibold text-cyan-300">
+                  <span>{t("web2Upload.web2SuccessBadge")}</span>
+                </span>
+                <span className="text-xs font-mono text-gray-400">
+                  {model.accessMode === "personal_free"
+                    ? t("web2Upload.personalFreeTitle")
+                    : t("web2Upload.previewOnlyTitle")}
+                </span>
+              </div>
+
+              {model.accessMode === "personal_free" ? (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>{t("web2Upload.personalFreeWarning")}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isThisDownloading}
+                    onClick={() => onDownload?.(model)}
+                    className="w-full py-3.5 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-semibold text-sm shadow-lg shadow-emerald-600/25 transition flex items-center justify-center gap-2"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{t("detail.downloadFile", { format: model.format || "STL" })}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-xl bg-gray-900/90 border border-gray-800 text-xs text-gray-300 leading-relaxed">
+                  {t("web2Upload.previewOnlyDesc")}
+                </div>
+              )}
+            </div>
+          ) : (
           <div className="rounded-2xl bg-gray-950 p-5 space-y-4 shadow-inner">
             <div className="flex items-baseline justify-between">
               <div>
@@ -1119,6 +1155,7 @@ export default function ModelDetail({
               </div>
             )}
           </div>
+          )}
 
           {/* CID IPFS + Reporte de Copyright en Desktop (debajo de Compra/Descarga) */}
           <div className="hidden lg:block space-y-4">

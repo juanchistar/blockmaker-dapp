@@ -33,6 +33,7 @@ import {
   switchToSoneiumMinato,
   SONEIUM_MINATO_CHAIN_ID,
 } from "../utils/networkSwitch";
+import { useAuth } from "../context/AuthContext";
 
 const NAV_ITEMS = [
   { id: "home", labelKey: "nav.home", descKey: "nav.homeDesc", icon: Home },
@@ -65,6 +66,16 @@ export default function Layout({
   const { address } = useAccount();
   const { disconnect } = useDisconnect();
   const account = address; // Variable con la wallet conectada
+  const {
+    user: googleUser,
+    isGoogleAuthenticated,
+    displayName: googleDisplayName,
+    avatarUrl: googleAvatarUrl,
+    signInWithGoogle,
+    signOutGoogle,
+  } = useAuth();
+  const [accessModalOpen, setAccessModalOpen] = useState(false);
+  const [googleModalOpen, setGoogleModalOpen] = useState(false);
 
   const chainId = useChainId();
   const { switchChainAsync, isPending: isSwitchingChain } = useSwitchChain();
@@ -156,7 +167,8 @@ export default function Layout({
   };
 
   const isProfileActive = Boolean(
-    account && location.pathname.toLowerCase() === `/creator/${account.toLowerCase()}`
+    (account && location.pathname.toLowerCase() === `/creator/${account.toLowerCase()}`) ||
+      (!account && isGoogleAuthenticated && location.pathname.toLowerCase() === "/creator/google")
   );
 
   const handleNavClick = (tabId) => {
@@ -415,15 +427,48 @@ export default function Layout({
                     })}
                   >
                     {!connected ? (
-                      <button
-                        onClick={openConnectModal}
-                        type="button"
-                        className="px-3 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-md transition flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                        <span className="sm:hidden">Connect</span>
-                        <span className="hidden sm:inline">{t("wallet.connect")}</span>
-                      </button>
+                      <div className="flex items-center gap-1.5 sm:gap-2">
+                        {isGoogleAuthenticated && (
+                          <button
+                            type="button"
+                            onClick={() => setGoogleModalOpen(true)}
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gray-800/90 hover:bg-gray-800 text-xs text-gray-100 font-medium transition border border-gray-700/60 shadow-sm whitespace-nowrap"
+                            title={t("auth.googleConnected")}
+                          >
+                            {googleAvatarUrl ? (
+                              <img
+                                src={googleAvatarUrl}
+                                alt={googleDisplayName}
+                                className="w-5 h-5 rounded-full object-cover shrink-0"
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              <span className="w-5 h-5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 flex items-center justify-center text-[10px] font-bold shrink-0">
+                                {(googleDisplayName || "G").slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                            <span className="hidden md:inline max-w-[96px] truncate">
+                              {googleDisplayName}
+                            </span>
+                            <ChevronDown className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            if (isGoogleAuthenticated) {
+                              openConnectModal();
+                            } else {
+                              setAccessModalOpen(true);
+                            }
+                          }}
+                          type="button"
+                          className="px-3 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-md transition flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                          <span className="sm:hidden">Connect</span>
+                          <span className="hidden sm:inline">{t("wallet.connect")}</span>
+                        </button>
+                      </div>
                     ) : chain.unsupported || chain.id !== SONEIUM_MINATO_CHAIN_ID ? (
                       <button
                         onClick={handleManualSwitch}
@@ -583,6 +628,213 @@ export default function Layout({
                 <LogOut className="w-4 h-4" />
                 <span>{t("wallet.disconnect")}</span>
               </button>
+
+              {isGoogleAuthenticated && (
+                <div className="pt-2 mt-2 border-t border-gray-800 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-gray-400 px-1">
+                    <span className="truncate">{googleUser?.email || googleDisplayName}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[10px] font-semibold shrink-0">
+                      Google
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await signOutGoogle();
+                      setWalletModalOpen(false);
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-gray-800/80 hover:bg-gray-800 text-gray-300 hover:text-white text-xs font-medium transition flex items-center justify-center gap-2 border border-gray-700/60"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>{t("auth.signOutGoogle")}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL HÍBRIDO DE ACCESO (Web3 Wallet + Continuar con Google) */}
+      {accessModalOpen && !account && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 animate-fadeIn">
+          <div
+            className="fixed inset-0"
+            onClick={() => setAccessModalOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-md rounded-2xl bg-gray-900 border border-gray-800 p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-800">
+              <div>
+                <h3 className="text-base sm:text-lg font-bold text-white">
+                  {t("auth.accessTitle")}
+                </h3>
+                <p className="text-xs text-gray-400 mt-1">
+                  {t("auth.accessSubtitle")}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccessModalOpen(false)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition"
+                aria-label={t("wallet.closeModal")}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {/* Opción 1: Web3 Wallet (flujo RainbowKit/MetaMask intacto) */}
+              <ConnectButton.Custom>
+                {({ openConnectModal }) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccessModalOpen(false);
+                      openConnectModal();
+                    }}
+                    className="w-full p-4 rounded-xl bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/40 text-left transition flex items-start gap-3.5 group"
+                  >
+                    <div className="p-2.5 rounded-xl bg-indigo-600 text-white shrink-0 shadow-md">
+                      <Wallet className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-white group-hover:text-indigo-200 transition">
+                        {t("auth.web3OptionTitle")}
+                      </p>
+                      <p className="text-xs text-gray-400 mt-0.5 leading-relaxed">
+                        {t("auth.web3OptionDesc")}
+                      </p>
+                    </div>
+                  </button>
+                )}
+              </ConnectButton.Custom>
+
+              {/* Opción 2: Continuar con Google (Web2 vía Supabase Auth) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setAccessModalOpen(false);
+                  signInWithGoogle();
+                }}
+                className="w-full p-4 rounded-xl bg-gray-950/80 hover:bg-gray-800/80 border border-gray-700/70 text-left transition flex items-start gap-3.5 group"
+              >
+                <div className="p-2.5 rounded-xl bg-white text-gray-900 shrink-0 shadow-sm flex items-center justify-center">
+                  <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.96-1.07 7.95-2.91l-3.87-3c-1.07.72-2.45 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.25v3.1A12 12 0 0 0 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.25 14.27A7.22 7.22 0 0 1 4.87 12c0-.79.14-1.56.38-2.27V6.63H1.25A12 12 0 0 0 0 12c0 1.94.46 3.77 1.25 5.37l4-3.1Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.23 0 12 0A12 12 0 0 0 1.25 6.63l4 3.1C6.2 6.87 8.86 4.75 12 4.75Z"
+                    />
+                  </svg>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-white group-hover:text-cyan-200 transition">
+                    {t("auth.googleOptionTitle")}
+                  </p>
+                  <p className="text-xs text-gray-400 mt-0.5 leading-relaxed">
+                    {t("auth.googleOptionDesc")}
+                  </p>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CUENTA GOOGLE ACTIVA (sin wallet aún) */}
+      {googleModalOpen && isGoogleAuthenticated && !account && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 animate-fadeIn">
+          <div
+            className="fixed inset-0"
+            onClick={() => setGoogleModalOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-sm rounded-2xl bg-gray-900 border border-gray-800 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-800">
+              <div className="flex items-center gap-3 min-w-0">
+                {googleAvatarUrl ? (
+                  <img
+                    src={googleAvatarUrl}
+                    alt={googleDisplayName}
+                    className="w-10 h-10 rounded-xl object-cover shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 flex items-center justify-center font-bold text-sm shrink-0">
+                    {(googleDisplayName || "G").slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs text-cyan-300 font-semibold">
+                    {t("auth.googleNoWalletBadge")}
+                  </p>
+                  <p className="text-sm font-bold text-white truncate">
+                    {googleDisplayName}
+                  </p>
+                  {googleUser?.email && (
+                    <p className="text-[11px] text-gray-400 truncate">
+                      {googleUser.email}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGoogleModalOpen(false)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition"
+                aria-label={t("wallet.closeModal")}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <Link
+                to="/creator/google"
+                onClick={() => setGoogleModalOpen(false)}
+                className="bg-blue-600 hover:bg-blue-700 text-white w-full rounded-xl py-2.5 flex items-center justify-center gap-2 font-semibold text-sm shadow-md shadow-blue-600/30 transition text-center"
+              >
+                <User className="w-4 h-4" />
+                <span>{t("nav.profile")}</span>
+              </Link>
+
+              <ConnectButton.Custom>
+                {({ openConnectModal }) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGoogleModalOpen(false);
+                      openConnectModal();
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold shadow-md transition flex items-center justify-center gap-2"
+                  >
+                    <Wallet className="w-4 h-4" />
+                    <span>{t("auth.linkWalletCta")}</span>
+                  </button>
+                )}
+              </ConnectButton.Custom>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOutGoogle();
+                  setGoogleModalOpen(false);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 text-sm font-medium transition flex items-center justify-center gap-2 border border-rose-500/20"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{t("auth.signOutGoogle")}</span>
+              </button>
             </div>
           </div>
         </div>
@@ -630,17 +882,42 @@ export default function Layout({
                 if (!mounted) return null;
                 const isConn = Boolean(rkAccount && chain);
                 return !isConn ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      openConnectModal();
-                    }}
-                    className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-md"
-                  >
-                    <Wallet className="w-4 h-4" />
-                    <span>{t("wallet.connect")}</span>
-                  </button>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        if (isGoogleAuthenticated) {
+                          openConnectModal();
+                        } else {
+                          setAccessModalOpen(true);
+                        }
+                      }}
+                      className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-md"
+                    >
+                      <Wallet className="w-4 h-4" />
+                      <span>
+                        {isGoogleAuthenticated
+                          ? t("auth.linkWalletCta")
+                          : t("wallet.connect")}
+                      </span>
+                    </button>
+                    {isGoogleAuthenticated && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          setGoogleModalOpen(true);
+                        }}
+                        className="w-full py-2 px-3 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-100 text-xs flex items-center justify-between border border-gray-700"
+                      >
+                        <span className="truncate">{googleDisplayName}</span>
+                        <span className="text-[10px] text-cyan-300 font-semibold shrink-0 ml-2">
+                          Google
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -717,9 +994,9 @@ export default function Layout({
               })}
 
               {/* ÍTEM DE MENÚ: "Mi Perfil" (Debajo de Minting) */}
-              {account ? (
+              {account || isGoogleAuthenticated ? (
                 <Link
-                  to={`/creator/${account}`}
+                  to={account ? `/creator/${account}` : "/creator/google"}
                   onClick={() => setMobileMenuOpen(false)}
                   title={t("nav.profile")}
                   className={`w-full ${

@@ -2,13 +2,8 @@ import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import imageCompression from "browser-image-compression";
-import {
-  useAccount,
-  useWriteContract,
-  usePublicClient,
-  useChainId,
-  useSwitchChain,
-} from "wagmi";
+import { useAccount, useWriteContract, usePublicClient, useChainId, useSwitchChain } from "wagmi";
+import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { parseEther } from "viem";
 import toast from "react-hot-toast";
 import {
@@ -28,6 +23,10 @@ import {
   ShoppingBag,
   AlertTriangle,
   RefreshCw,
+  Wallet,
+  ShieldCheck,
+  Eye,
+  Download,
 } from "lucide-react";
 import ModelViewer from "./ModelViewer";
 import {
@@ -55,6 +54,9 @@ import {
   SONEIUM_MINATO_CHAIN_ID,
 } from "../utils/networkSwitch";
 import { useEthPrice } from "../hooks/useEthPrice";
+import { useAuth } from "../context/AuthContext";
+import { supabase, isSupabaseConfigured } from "../services/supabaseClient";
+import { computeFileSha256 } from "../utils/fileHash";
 
 export default function MintingView({
   contractAddress = CONTRACT_ADDRESS,
@@ -65,6 +67,17 @@ export default function MintingView({
   const navigate = useNavigate();
   const isContractDeployed = isValidContractAddress(contractAddress);
   const { address, isConnected } = useAccount();
+  const {
+    user: googleUser,
+    isGoogleAuthenticated,
+    displayName: googleDisplayName,
+    signInWithGoogle,
+    refreshHybridProfile,
+  } = useAuth();
+  const isWeb2Mode = Boolean(!isConnected && isGoogleAuthenticated);
+  const [accessMode, setAccessMode] = useState("preview_only"); // "preview_only" | "personal_free"
+  const [fileSha256, setFileSha256] = useState("");
+  const [savedAsWeb2, setSavedAsWeb2] = useState(false);
   const chainId = useChainId();
   const { switchChainAsync, isPending: isSwitchingChain } = useSwitchChain();
   const isWrongNetwork = Boolean(
@@ -139,6 +152,9 @@ export default function MintingView({
     setIsConfirmed(false);
     setIpfsResult(null);
     setMintedTokenId(null);
+    setAccessMode("preview_only");
+    setFileSha256("");
+    setSavedAsWeb2(false);
     setPinnedProgress({
       modelFileId: null,
       modelResult: null,
@@ -147,17 +163,21 @@ export default function MintingView({
     });
     if (address) {
       setAuthor(`${address.slice(0, 6)}...${address.slice(-4)}`);
+    } else if (googleDisplayName) {
+      setAuthor(googleDisplayName);
     } else {
       setAuthor("");
     }
   };
 
-  // Autocompletar dirección de wallet como autor si está conectada
+  // Autocompletar dirección de wallet o nombre Google como autor
   useEffect(() => {
     if (address && !author) {
       setAuthor(`${address.slice(0, 6)}...${address.slice(-4)}`);
+    } else if (!address && googleDisplayName && !author) {
+      setAuthor(googleDisplayName);
     }
-  }, [address, author]);
+  }, [address, googleDisplayName, author]);
 
   // Generar URLs de vista previa para las fotos seleccionadas
   useEffect(() => {
@@ -354,10 +374,223 @@ export default function MintingView({
     setErrorMessage("");
     setStatusMessage("");
     setIsConfirmed(false);
+    setSavedAsWeb2(false);
     setTxHash("");
 
+    // =========================================================================
+    // RAMA WEB2: Creador Clásico (Google · Sin Wallet) -> IPFS + SHA-256 + Supabase public.models
+    // =========================================================================
     if (!isConnected || !address) {
-      toast.error(t("wallet.connect"));
+      if (!isGoogleAuthenticated || !googleUser?.id) {
+        toast.error(t("wallet.connect"));
+        return;
+      }
+
+      if (!file) {
+        setErrorMessage(t("mint.errors.noFile"));
+        toast.error(t("mint.errors.noFile"));
+        return;
+      }
+      if (photoFiles.length === 0) {
+        setErrorMessage(t("upload.photoRequired"));
+        toast.error(t("upload.photoRequired"));
+        return;
+      }
+      if (!title.trim() || !author.trim()) {
+        setErrorMessage(t("mint.errors.noTitle"));
+        toast.error(t("mint.errors.noTitle"));
+        return;
+      }
+      if (!category || category === "") {
+        setErrorMessage(t("mint.errors.noCategory"));
+        toast.error(t("mint.errors.noCategory"));
+        return;
+      }
+      if (!description || description.trim().length < 50) {
+        setErrorMessage(t("mint.errors.shortDescription"));
+        toast.error(t("mint.errors.shortDescription"));
+        return;
+      }
+      if (!isSupabaseConfigured() || !supabase) {
+        setErrorMessage(t("auth.supabaseUnavailable"));
+        toast.error(t("auth.supabaseUnavailable"));
+        return;
+      }
+
+      const web2ToastId = toast.loading(t("web2Upload.hashingFile"));
+      setIsMinting(true);
+
+      try {
+        const safeTitle = sanitizeTextInput(title);
+        const safeAuthor = sanitizeTextInput(author);
+        const safeDescription = sanitizeTextInput(description);
+        const safeCategory = sanitizeTextInput(category);
+        const resolvedLayerHeight =
+          layerHeight === "custom"
+            ? customLayerHeight.trim() || "0.20 mm"
+            : layerHeight;
+        const resolvedInfill =
+          infill === "custom"
+            ? `${Math.min(100, Math.max(0, parseInt(customInfill, 10) || 10))}%`
+            : infill || "20%";
+        const printSettings = {
+          layerHeight: resolvedLayerHeight,
+          infill: resolvedInfill,
+        };
+        const ipRights = {
+          origin: "original",
+          derivatives: "restricted",
+          license: "personal",
+        };
+
+        // 1. Calcular huella SHA-256 del archivo 3D
+        setStatusMessage(t("web2Upload.hashingFile"));
+        const sha256Hex = await computeFileSha256(file);
+        setFileSha256(sha256Hex);
+
+        // 2. Subir archivo 3D + fotos + metadata JSON a Pinata IPFS
+        const result = await uploadDesignToIPFS({
+          file,
+          photoFiles,
+          title: safeTitle,
+          author: safeAuthor,
+          description: safeDescription,
+          category: safeCategory,
+          royaltyPercent: "0",
+          printSettings,
+          ipRights,
+          existingUploads: pinnedProgress,
+          onProgressUpdate: (progress) => {
+            setPinnedProgress((prev) => ({ ...prev, ...progress }));
+          },
+          onStatusChange: (msg) => {
+            setStatusMessage(msg);
+            toast.loading(msg, { id: web2ToastId });
+          },
+        });
+
+        setIpfsResult(result);
+        setPinnedProgress((prev) => ({
+          ...prev,
+          modelFileId: result.modelFileId,
+          modelResult: result.modelResult,
+          uploadedPhotos: result.uploadedPhotos,
+          metadataResult: result.metadataResult,
+        }));
+
+        // 3. Registrar en Supabase public.models respetando RLS (auth_user_id + onchain_status: 'pending_onchain')
+        setStatusMessage(t("web2Upload.savingSupabase"));
+        toast.loading(t("web2Upload.savingSupabase"), { id: web2ToastId });
+
+        const chosenAccessMode =
+          accessMode === "personal_free" ? "personal_free" : "preview_only";
+
+        const { data: insertedModel, error: insertErr } = await supabase
+          .from("models")
+          .insert({
+            auth_user_id: googleUser.id,
+            wallet_address: null,
+            title: safeTitle,
+            description: safeDescription,
+            category: safeCategory,
+            file_format: result.format || fileFormat,
+            file_size: file.size || 0,
+            original_file_name: file.name,
+            ipfs_cid: result.modelCid,
+            metadata_cid: result.metadataCid || null,
+            photo_cids: result.photoCids || [],
+            file_hash: sha256Hex,
+            onchain_status: "pending_onchain",
+            access_mode: chosenAccessMode,
+            print_settings: printSettings,
+          })
+          .select("id")
+          .single();
+
+        if (insertErr) {
+          console.error("[MintingView] Error insertando en public.models:", insertErr);
+          throw new Error(insertErr.message || t("web2Upload.supabaseSaveError"));
+        }
+
+        // Sumar +100 pts a points_pending del perfil Web2 (airdrop_eligible sigue false hasta vincular wallet)
+        try {
+          const { data: lbRow } = await supabase
+            .from("leaderboard")
+            .select("points_pending")
+            .eq("auth_user_id", googleUser.id)
+            .maybeSingle();
+          const nextPending = (Number(lbRow?.points_pending) || 0) + 100;
+          await supabase
+            .from("leaderboard")
+            .update({
+              points_pending: nextPending,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("auth_user_id", googleUser.id);
+          refreshHybridProfile();
+        } catch (pendingErr) {
+          console.warn("[MintingView] No se pudo actualizar points_pending:", pendingErr);
+        }
+
+        setSavedAsWeb2(true);
+        setIsConfirmed(true);
+        setStatusMessage(t("web2Upload.web2SuccessTitle"));
+        toast.success(t("web2Upload.web2SuccessTitle"), { id: web2ToastId });
+
+        const ipfsPhotos = (
+          result.photoGatewayUrls?.length > 0
+            ? result.photoGatewayUrls
+            : result.photoUris || result.photoCids || []
+        )
+          .map((u) => resolveIpfsUrl(u))
+          .filter(Boolean);
+
+        const createdId = insertedModel?.id || `web2-${Date.now()}`;
+        setMintedTokenId(createdId);
+
+        if (onDesignMinted) {
+          onDesignMinted({
+            tokenId: createdId,
+            title: safeTitle,
+            author: safeAuthor,
+            creatorAddress: "",
+            authUserId: googleUser.id,
+            description: safeDescription,
+            priceEth: "0",
+            royaltyBps: 0,
+            totalMinted: 0,
+            format: result.format || fileFormat,
+            fileSize: file.size || 0,
+            licenseType: chosenAccessMode === "personal_free" ? "Personal Free" : "Preview Only",
+            onchainStatus: "pending_onchain",
+            accessMode: chosenAccessMode,
+            fileHash: sha256Hex,
+            ipRights: result.ipRights || ipRights,
+            category: safeCategory,
+            trending: false,
+            originalFileName: file.name,
+            modelCid: result.modelCid,
+            modelUrl: resolveIpfsUrl(result.modelCid) || result.modelGatewayUrl,
+            image: ipfsPhotos[0] || "",
+            photoCids: result.photoCids || [],
+            photoUris: result.photoUris || [],
+            photos: ipfsPhotos,
+            metadataUri: result.metadataUri || result.metadataIpfsUri,
+            color: "#06B6D4",
+            isDemo: false,
+            ownedByCurrentUser: true,
+          });
+        }
+      } catch (err) {
+        console.error("[MintingView] Error en subida Web2:", err);
+        setStatusMessage("");
+        setErrorMessage(err.message || t("web2Upload.supabaseSaveError"));
+        toast.error(err.message || t("web2Upload.supabaseSaveError"), {
+          id: web2ToastId,
+        });
+      } finally {
+        setIsMinting(false);
+      }
       return;
     }
 
@@ -671,6 +904,94 @@ export default function MintingView({
             <span>{t("upload.loadSample")}</span>
           </button>
         </div>
+
+        {/* Selector claro de modalidad cuando no hay wallet conectada */}
+        {!isConnected && (
+          <div className="rounded-2xl bg-gray-950/90 border border-gray-800 p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  {t("web2Upload.chooseModeTitle")}
+                </h3>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {t("web2Upload.chooseModeSubtitle")}
+                </p>
+              </div>
+              {isWeb2Mode && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-[11px] font-semibold text-cyan-300">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{t("web2Upload.classicActiveBadge")}</span>
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Opción 1: Web3 (Wallet · Soneium Minato 1946) */}
+              <div className="p-4 rounded-xl bg-indigo-950/30 border border-indigo-500/35 flex flex-col justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-indigo-300 text-xs font-bold">
+                    <Wallet className="w-4 h-4 shrink-0" />
+                    <span>{t("web2Upload.web3Title")}</span>
+                  </div>
+                  <p className="text-[11px] text-gray-400 leading-relaxed">
+                    {t("web2Upload.web3Desc")}
+                  </p>
+                </div>
+                <ConnectButton.Custom>
+                  {({ openConnectModal }) => (
+                    <button
+                      type="button"
+                      onClick={openConnectModal}
+                      className="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5"
+                    >
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>{t("web2Upload.web3Cta")}</span>
+                    </button>
+                  )}
+                </ConnectButton.Custom>
+              </div>
+
+              {/* Opción 2: Creador Clásico (Google · Sin Wallet) */}
+              <div
+                className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
+                  isWeb2Mode
+                    ? "bg-cyan-950/30 border-cyan-500/50"
+                    : "bg-gray-900/80 border-gray-700/70"
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-cyan-300 text-xs font-bold">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>{t("web2Upload.classicTitle")}</span>
+                  </div>
+                  <p className="text-[11px] text-gray-400 leading-relaxed">
+                    {t("web2Upload.classicDesc")}
+                  </p>
+                </div>
+                {isWeb2Mode ? (
+                  <div className="py-2 px-3 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span className="truncate">{googleDisplayName || googleUser?.email}</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={signInWithGoogle}
+                    className="w-full py-2 px-3 rounded-lg bg-white hover:bg-gray-100 text-gray-900 text-xs font-semibold transition flex items-center justify-center gap-2"
+                  >
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" aria-hidden="true">
+                      <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z" />
+                      <path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.95-2.91l-3.87-3c-1.07.72-2.45 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.25v3.1A12 12 0 0 0 12 24Z" />
+                      <path fill="#FBBC05" d="M5.25 14.27A7.22 7.22 0 0 1 4.87 12c0-.79.14-1.56.38-2.27V6.63H1.25A12 12 0 0 0 0 12c0 1.94.46 3.77 1.25 5.37l4-3.1Z" />
+                      <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.23 0 12 0A12 12 0 0 0 1.25 6.63l4 3.1C6.2 6.87 8.86 4.75 12 4.75Z" />
+                    </svg>
+                    <span>{t("web2Upload.classicCta")}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleUploadAndMint} className="space-y-5">
           {isConfirmed && (
@@ -1095,96 +1416,152 @@ export default function MintingView({
             </div>
           </div>
 
-          {/* Parámetros Económicos (ERC-1155 & ERC-2981) */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                {t("mint.price")}
+          {/* Parámetros Económicos (Web3) o Modo de Acceso (Creador Clásico Web2) */}
+          {isWeb2Mode ? (
+            <div className="p-4 rounded-2xl bg-slate-900/90 border border-cyan-500/30 space-y-3">
+              <label className="block text-xs font-semibold text-cyan-300 uppercase tracking-wider">
+                {t("web2Upload.accessModeTitle")}
               </label>
-              <div className="relative flex items-center">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="0.005"
-                  value={priceEth}
-                  onChange={handlePriceChange}
-                  aria-invalid={!isPriceValid}
-                  className={`w-full pl-3.5 pr-12 py-2.5 rounded-xl bg-slate-900 border text-white text-sm font-mono focus:outline-none transition ${
-                    !isPriceValid
-                      ? "border-rose-500/70 focus:border-rose-400"
-                      : "border-slate-700 focus:border-indigo-500"
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setAccessMode("preview_only")}
+                  className={`p-3.5 rounded-xl border text-left transition space-y-1 ${
+                    accessMode === "preview_only"
+                      ? "bg-cyan-500/15 border-cyan-400 text-white shadow-sm"
+                      : "bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-700"
                   }`}
-                />
-                <span className="absolute right-3.5 text-xs font-mono font-semibold text-slate-400 pointer-events-none select-none">
-                  ETH
-                </span>
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold">
+                    <Eye className="w-4 h-4 text-cyan-400 shrink-0" />
+                    <span>{t("web2Upload.previewOnlyTitle")}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    {t("web2Upload.previewOnlyDesc")}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAccessMode("personal_free")}
+                  className={`p-3.5 rounded-xl border text-left transition space-y-1 ${
+                    accessMode === "personal_free"
+                      ? "bg-emerald-500/15 border-emerald-400 text-white shadow-sm"
+                      : "bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-700"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold">
+                    <Download className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{t("web2Upload.personalFreeTitle")}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    {t("web2Upload.personalFreeDesc")}
+                  </p>
+                </button>
               </div>
-              {!isPriceValid ? (
-                <p className="mt-1.5 text-[11px] text-rose-400">
-                  {t("mint.errors.invalidPrice")}
-                </p>
-              ) : priceUsdEstimate ? (
-                <p className="mt-1.5 text-[11px] font-mono text-slate-400">
-                  {priceUsdEstimate}
-                </p>
-              ) : null}
-            </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                {t("mint.supply")}
-              </label>
-              <input
-                type="number"
-                min="1"
-                required
-                value={initialSupply}
-                onChange={(e) => setInitialSupply(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
-              />
+              {accessMode === "personal_free" && (
+                <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-200 text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="font-medium">{t("web2Upload.personalFreeWarning")}</span>
+                </div>
+              )}
             </div>
+          ) : (
+            <>
+              {/* Parámetros Económicos (ERC-1155 & ERC-2981) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    {t("mint.price")}
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0.005"
+                      value={priceEth}
+                      onChange={handlePriceChange}
+                      aria-invalid={!isPriceValid}
+                      className={`w-full pl-3.5 pr-12 py-2.5 rounded-xl bg-slate-900 border text-white text-sm font-mono focus:outline-none transition ${
+                        !isPriceValid
+                          ? "border-rose-500/70 focus:border-rose-400"
+                          : "border-slate-700 focus:border-indigo-500"
+                      }`}
+                    />
+                    <span className="absolute right-3.5 text-xs font-mono font-semibold text-slate-400 pointer-events-none select-none">
+                      ETH
+                    </span>
+                  </div>
+                  {!isPriceValid ? (
+                    <p className="mt-1.5 text-[11px] text-rose-400">
+                      {t("mint.errors.invalidPrice")}
+                    </p>
+                  ) : priceUsdEstimate ? (
+                    <p className="mt-1.5 text-[11px] font-mono text-slate-400">
+                      {priceUsdEstimate}
+                    </p>
+                  ) : null}
+                </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                {t("mint.royalties")}
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                max="20"
-                required
-                value={royaltyPercent}
-                onChange={(e) => setRoyaltyPercent(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
-              />
-            </div>
-          </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    {t("mint.supply")}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={initialSupply}
+                    onChange={(e) => setInitialSupply(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
 
-          {/* Resumen de Regla de Negocio 2.5% / 97.5% */}
-          <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-1.5 text-xs">
-            <div className="font-semibold text-slate-200 mb-1">
-              {t("mint.feeSplitTitle")}
-            </div>
-            <div className="flex justify-between gap-2 text-emerald-400">
-              <span>{t("mint.creatorShareLabel")}</span>
-              <span className="font-mono font-semibold text-right">
-                {creatorNet} Testnet ETH
-                {creatorNetUsd ? (
-                  <span className="text-emerald-300/80 font-normal">
-                    {" "}· {creatorNetUsd}
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    {t("mint.royalties")}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    max="20"
+                    required
+                    value={royaltyPercent}
+                    onChange={(e) => setRoyaltyPercent(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+
+              {/* Resumen de Regla de Negocio 2.5% / 97.5% */}
+              <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-1.5 text-xs">
+                <div className="font-semibold text-slate-200 mb-1">
+                  {t("mint.feeSplitTitle")}
+                </div>
+                <div className="flex justify-between gap-2 text-emerald-400">
+                  <span>{t("mint.creatorShareLabel")}</span>
+                  <span className="font-mono font-semibold text-right">
+                    {creatorNet} Testnet ETH
+                    {creatorNetUsd ? (
+                      <span className="text-emerald-300/80 font-normal">
+                        {" "}· {creatorNetUsd}
+                      </span>
+                    ) : null}
                   </span>
-                ) : null}
-              </span>
-            </div>
-            <div className="flex justify-between text-indigo-400">
-              <span>{t("mint.marketplaceFeeLabel")}</span>
-              <span className="font-mono font-semibold">{blockMakerFee} Testnet ETH</span>
-            </div>
-            <p className="text-[10px] text-amber-300/80 pt-1">
-              {t("market.testnetEthNote")}
-            </p>
-          </div>
+                </div>
+                <div className="flex justify-between text-indigo-400">
+                  <span>{t("mint.marketplaceFeeLabel")}</span>
+                  <span className="font-mono font-semibold">{blockMakerFee} Testnet ETH</span>
+                </div>
+                <p className="text-[10px] text-amber-300/80 pt-1">
+                  {t("market.testnetEthNote")}
+                </p>
+              </div>
+            </>
+          )}
           </fieldset>
 
           {/* Mensajes de Error o Progreso */}
@@ -1227,13 +1604,21 @@ export default function MintingView({
                 <div className="space-y-1">
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-[10px] font-mono font-bold tracking-wider text-emerald-300 uppercase">
                     <CheckCircle2 className="w-3 h-3" />
-                    <span>{t("mint.confirmedBadge")}</span>
+                    <span>
+                      {savedAsWeb2
+                        ? t("web2Upload.web2SuccessBadge")
+                        : t("mint.confirmedBadge")}
+                    </span>
                   </div>
                   <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                    {t("mint.confirmedTitle")}
+                    {savedAsWeb2
+                      ? t("web2Upload.web2SuccessTitle")
+                      : t("mint.confirmedTitle")}
                   </h3>
                   <p className="text-xs text-gray-300 leading-relaxed">
-                    {t("mint.confirmedSubtitle")}
+                    {savedAsWeb2
+                      ? t("web2Upload.web2SuccessSubtitle")
+                      : t("mint.confirmedSubtitle")}
                   </p>
                 </div>
               </div>
@@ -1290,6 +1675,14 @@ export default function MintingView({
                       <span>{t("mint.viewJson")}</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
+                  </div>
+                )}
+
+                {fileSha256 && (
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-800/80">
+                    <span className="text-cyan-300 truncate">
+                      {t("web2Upload.sha256Label")} {fileSha256}
+                    </span>
                   </div>
                 )}
 
@@ -1472,7 +1865,9 @@ export default function MintingView({
                   ) : (
                     <>
                       <FileCode2 className="w-4 h-4" />
-                      <span>{t("mint.submit")}</span>
+                      <span>
+                        {isWeb2Mode ? t("web2Upload.submitWeb2") : t("mint.submit")}
+                      </span>
                     </>
                   )}
                 </button>
