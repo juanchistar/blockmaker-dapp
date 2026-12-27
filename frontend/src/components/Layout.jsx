@@ -1285,6 +1285,23 @@ export default function Layout({
           </div>
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 sm:gap-6">
             <a
+              href="https://www.blockmaker.xyz/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-gray-400 hover:text-blue-500 transition-colors duration-200"
+            >
+              {currentLang === "es" ? "Política de Privacidad" : "Privacy Policy"}
+            </a>
+            <a
+              href="https://www.blockmaker.xyz/terms"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-gray-400 hover:text-blue-500 transition-colors duration-200"
+            >
+              {currentLang === "es" ? "Términos" : "Terms"}
+            </a>
+            <span className="hidden sm:inline-block h-3.5 w-px bg-gray-800" aria-hidden="true" />
+            <a
               href="mailto:blockmaker@cortantescreativos.com.ar"
               title="Contact Support"
               className="text-gray-400 hover:text-blue-500 transition-colors duration-200 inline-flex items-center gap-1.5"
