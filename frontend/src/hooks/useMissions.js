@@ -23,6 +23,7 @@ import {
   hasCachedQuestSessionAuth,
 } from "../services/leaderboardSync";
 import { supabase, isSupabaseConfigured } from "../services/supabaseClient";
+import { useAuth } from "../context/AuthContext";
 
 export const INITIAL_MISSIONS = [
   // 1. Actividad Diaria
@@ -338,12 +339,16 @@ export function useMissions({
   walletAddress = "",
 } = {}) {
   const { address: connectedAccount, isConnected } = useAccount();
+  const { user: googleUser, isGoogleAuthenticated, refreshHybridProfile } = useAuth();
   const { signMessageAsync } = useSignMessage();
   const publicClient = usePublicClient({ chainId: soneiumMinato.id });
   const [isValidatingOnChain, setIsValidatingOnChain] = useState(false);
   const [verifyingMissionId, setVerifyingMissionId] = useState(null);
 
   const targetWallet = (walletAddress || connectedAccount || "").trim().toLowerCase();
+  const authUserId =
+    !targetWallet && isGoogleAuthenticated && googleUser?.id ? googleUser.id : "";
+  const storageScopeId = targetWallet || (authUserId ? `auth_${authUserId}` : "");
   const prevConnectedRef = useRef({
     wallet: connectedAccount ? connectedAccount.toLowerCase() : "",
     isConnected: Boolean(isConnected),
@@ -373,23 +378,23 @@ export function useMissions({
 
   // Métricas reactivas de progreso
   const [inspectedCount, setInspectedCount] = useState(() =>
-    getInspectedModels(targetWallet || connectedAccount).length
+    getInspectedModels(storageScopeId || connectedAccount).length
   );
   const [maxDownloadsCount, setMaxDownloadsCount] = useState(() =>
-    getCreatorMaxDownloads(targetWallet || connectedAccount, creatorModels)
+    getCreatorMaxDownloads(storageScopeId || connectedAccount, creatorModels)
   );
 
-  // 1. Estado persistente de misiones indexado por wallet
+  // 1. Estado persistente de misiones indexado por wallet o auth_user_id
   const [missions, setMissions] = useState(() =>
-    loadMissionsForWallet(targetWallet || connectedAccount)
+    loadMissionsForWallet(storageScopeId || connectedAccount)
   );
 
   // 1.b Hidratar datos de Supabase public.leaderboard para unificar puntaje y misiones completadas
   useEffect(() => {
-    // Limpiar serverData inmediatamente al cambiar de wallet para evitar valores stale de otro perfil
+    // Limpiar serverData inmediatamente al cambiar de identidad para evitar valores stale
     setServerData(null);
 
-    if (!targetWallet || !isSupabaseConfigured() || !supabase) {
+    if ((!targetWallet && !authUserId) || !isSupabaseConfigured() || !supabase) {
       setIsLoadingServerData(false);
       return;
     }
@@ -399,11 +404,15 @@ export function useMissions({
 
     const fetchLeaderboardProfile = async () => {
       try {
-        const { data, error } = await supabase
+        const baseQuery = supabase
           .from("leaderboard")
-          .select("wallet_address, points, mints_count, purchases_count, completed_quests, referrals_count, referred_by, updated_at")
-          .eq("wallet_address", targetWallet)
-          .maybeSingle();
+          .select(
+            "wallet_address, auth_user_id, points, points_pending, mints_count, purchases_count, completed_quests, referrals_count, referred_by, updated_at"
+          );
+
+        const { data, error } = targetWallet
+          ? await baseQuery.eq("wallet_address", targetWallet).maybeSingle()
+          : await baseQuery.eq("auth_user_id", authUserId).maybeSingle();
 
         if (error) {
           console.warn("[useMissions] Error al consultar leaderboard en Supabase:", error);
@@ -414,8 +423,10 @@ export function useMissions({
 
         if (!data) {
           setServerData({
-            walletAddress: targetWallet,
+            walletAddress: targetWallet || null,
+            authUserId: authUserId || null,
             points: 0,
+            pointsPending: 0,
             mintsCount: 0,
             purchasesCount: 0,
             completedQuests: [],
@@ -434,8 +445,12 @@ export function useMissions({
           const serverCompletedSet = new Set(completedQuestsArray);
 
           setServerData({
-            walletAddress: String(data.wallet_address || targetWallet).trim().toLowerCase(),
+            walletAddress: data.wallet_address
+              ? String(data.wallet_address).trim().toLowerCase()
+              : null,
+            authUserId: data.auth_user_id || authUserId || null,
             points: Number(data.points) || 0,
+            pointsPending: Number(data.points_pending) || 0,
             mintsCount: Number(data.mints_count) || 0,
             purchasesCount: Number(data.purchases_count) || 0,
             completedQuests: completedQuestsArray,
@@ -448,8 +463,8 @@ export function useMissions({
           // Si Supabase contiene misiones completadas no marcadas localmente, sincronizarlas
           const todayIso = getDailyDateString();
           const legacyToday = new Date().toDateString();
-          const checkinKey = getCheckinStorageKey(targetWallet);
-          const web3LoginKey = getWeb3LoginStorageKey(targetWallet);
+          const checkinKey = getCheckinStorageKey(storageScopeId);
+          const web3LoginKey = getWeb3LoginStorageKey(storageScopeId);
           let lastCheckin = null;
           let lastWeb3Login = null;
           try {
@@ -561,7 +576,7 @@ export function useMissions({
 
               if (hasChanges) {
                 try {
-                  const key = getQuestsStorageKey(targetWallet);
+                  const key = getQuestsStorageKey(storageScopeId);
                   localStorage.setItem(key, JSON.stringify(merged));
                 } catch (e) {
                   console.error("Error al persistir misiones sincronizadas:", e);
@@ -584,7 +599,7 @@ export function useMissions({
     return () => {
       isMounted = false;
     };
-  }, [targetWallet]);
+  }, [targetWallet, authUserId, storageScopeId]);
 
   // Helper interno para sincronizar misiones agrupadas con Supabase
   const syncQuestsBatchWithSupabase = useCallback(
@@ -619,6 +634,7 @@ export function useMissions({
   const completeMission = useCallback(
     (id, customToast = null, options = {}) => {
       const activeWallet = targetWallet || connectedAccount;
+      const scopeId = storageScopeId || activeWallet;
       setMissions((prev) => {
         const target = prev.find((m) => m.id === id);
         if (!target || target.isCompleted) return prev;
@@ -628,13 +644,13 @@ export function useMissions({
         );
 
         try {
-          const key = getQuestsStorageKey(activeWallet);
+          const key = getQuestsStorageKey(scopeId);
           localStorage.setItem(key, JSON.stringify(updated));
         } catch (err) {
           console.error("Error al persistir misión completada:", err);
         }
 
-        // Si es diaria, sincronizar con type: "daily_quest" para acumular puntos diariamente
+        // Rama Web3 (con wallet conectada) -> /api/sync-quest firmado con EIP-191
         if (activeWallet && options?.isDaily) {
           syncLeaderboardActivity({
             walletAddress: activeWallet,
@@ -670,6 +686,82 @@ export function useMissions({
               }));
             }
           });
+        } else if (authUserId && isSupabaseConfigured() && supabase) {
+          // Rama Web2 (solo-Google sin wallet): actualizar fila por auth_user_id sumando a points_pending y completed_quests
+          const rewardPts = Number(target.points) || 0;
+          const todayIso = getDailyDateString();
+          const questIdStr = String(id);
+          const dailyKey = options?.isDaily ? `daily_${questIdStr}_${todayIso}` : null;
+
+          (async () => {
+            try {
+              const { data: row, error: fetchErr } = await supabase
+                .from("leaderboard")
+                .select("id, points_pending, completed_quests")
+                .eq("auth_user_id", authUserId)
+                .maybeSingle();
+
+              if (fetchErr) {
+                console.warn("[useMissions] Error leyendo fila Web2 en leaderboard:", fetchErr.message);
+                return;
+              }
+
+              const existingQuests = new Set(
+                Array.isArray(row?.completed_quests) ? row.completed_quests.map(String) : []
+              );
+
+              const alreadyCredited = dailyKey
+                ? existingQuests.has(dailyKey)
+                : existingQuests.has(questIdStr);
+
+              if (alreadyCredited) {
+                return;
+              }
+
+              if (dailyKey) {
+                existingQuests.add(dailyKey);
+              }
+              existingQuests.add(questIdStr);
+
+              const nextPendingPoints = (Number(row?.points_pending) || 0) + rewardPts;
+              const nextQuestsArr = Array.from(existingQuests);
+
+              const { data: savedRow, error: saveErr } = await supabase
+                .from("leaderboard")
+                .upsert(
+                  {
+                    auth_user_id: authUserId,
+                    wallet_address: null,
+                    points_pending: nextPendingPoints,
+                    completed_quests: nextQuestsArr,
+                    updated_at: new Date().toISOString(),
+                  },
+                  { onConflict: "auth_user_id" }
+                )
+                .select("points_pending, completed_quests")
+                .maybeSingle();
+
+              if (saveErr) {
+                console.warn("[useMissions] Error guardando quest Web2 en leaderboard:", saveErr.message);
+                return;
+              }
+
+              setServerData((prev) => ({
+                ...(prev || {}),
+                authUserId,
+                points: 0,
+                pointsPending: Number(savedRow?.points_pending ?? nextPendingPoints),
+                completedQuests: Array.isArray(savedRow?.completed_quests)
+                  ? savedRow.completed_quests.map(String)
+                  : nextQuestsArr,
+                existsInDb: true,
+              }));
+
+              refreshHybridProfile?.();
+            } catch (web2Err) {
+              console.warn("[useMissions] Excepción sincronizando quest Web2:", web2Err);
+            }
+          })();
         }
 
         if (customToast) {
@@ -690,17 +782,17 @@ export function useMissions({
         return updated;
       });
     },
-    [targetWallet, connectedAccount, syncQuestsBatchWithSupabase, creatorModels, serverData]
+    [targetWallet, connectedAccount, authUserId, storageScopeId, refreshHybridProfile, syncQuestsBatchWithSupabase, creatorModels, serverData]
   );
 
   // 2. Al cambiar la wallet conectada o el objetivo, recargar el progreso local (solo lectura, sin disparar firma EIP-191)
   useEffect(() => {
-    const activeWallet = targetWallet || connectedAccount;
-    const updatedMissions = loadMissionsForWallet(activeWallet);
+    const activeScope = storageScopeId || connectedAccount;
+    const updatedMissions = loadMissionsForWallet(activeScope);
     setMissions(updatedMissions);
-    setInspectedCount(getInspectedModels(activeWallet).length);
-    setMaxDownloadsCount(getCreatorMaxDownloads(activeWallet, creatorModels));
-  }, [targetWallet, connectedAccount, creatorModels]);
+    setInspectedCount(getInspectedModels(activeScope).length);
+    setMaxDownloadsCount(getCreatorMaxDownloads(activeScope, creatorModels));
+  }, [storageScopeId, connectedAccount, creatorModels]);
 
   // 3. Escuchar eventos de interacción 3D, descargas y favoritos en tiempo real
   useEffect(() => {
@@ -750,13 +842,13 @@ export function useMissions({
   // 4. Guardar automáticamente en localStorage cuando cambia el estado de missions
   useEffect(() => {
     try {
-      const activeWallet = targetWallet || connectedAccount;
-      const key = getQuestsStorageKey(activeWallet);
+      const activeScope = storageScopeId || connectedAccount;
+      const key = getQuestsStorageKey(activeScope);
       localStorage.setItem(key, JSON.stringify(missions));
     } catch (e) {
       console.error("Error al guardar quests en localStorage:", e);
     }
-  }, [missions, targetWallet, connectedAccount]);
+  }, [missions, storageScopeId, connectedAccount]);
 
   // 5. Auto-verificación de Minteo: Si creatorModels.length > 0, completa la misión id: 3
   useEffect(() => {
@@ -1017,7 +1109,7 @@ export function useMissions({
         case 8: {
           // 'Check-in Diario'
           try {
-            const checkinKey = getCheckinStorageKey(connectedAccount);
+            const checkinKey = getCheckinStorageKey(storageScopeId || connectedAccount);
             localStorage.setItem(checkinKey, getDailyDateString());
           } catch (e) {
             console.error("Error al guardar check-in diario:", e);
@@ -1327,6 +1419,7 @@ export function useMissions({
     missions: enrichedMissions,
     setMissions,
     totalPoints,
+    pendingPoints: Number(serverData?.pointsPending || 0),
     completedMissionsCount,
     progressPercentage,
     handleClaim,

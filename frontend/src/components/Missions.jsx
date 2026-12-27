@@ -65,6 +65,7 @@ export default function Missions({
   const {
     missions,
     totalPoints,
+    pendingPoints,
     completedMissionsCount,
     progressPercentage,
     handleClaim,
@@ -78,6 +79,11 @@ export default function Missions({
     contractAddress,
     walletAddress,
   });
+
+  const displayedPendingPoints = Math.max(
+    Number(pendingPoints || 0),
+    Number(hybridProfile?.points_pending || 0)
+  );
 
   return (
     <section className="space-y-6">
@@ -101,7 +107,9 @@ export default function Missions({
             <div className="flex items-baseline gap-3">
               <h3 className="text-4xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 font-mono tracking-tight">
                 {isGoogleOnlyNoWallet
-                  ? Number(hybridProfile?.points_pending || 0).toLocaleString()
+                  ? isLoadingServerData
+                    ? "—"
+                    : displayedPendingPoints.toLocaleString()
                   : isLoadingServerData
                   ? "—"
                   : totalPoints.toLocaleString()}

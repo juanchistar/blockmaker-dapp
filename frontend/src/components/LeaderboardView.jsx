@@ -77,6 +77,7 @@ export default function LeaderboardView() {
         .from("leaderboard")
         .select("*")
         .order("points", { ascending: false })
+        .order("points_pending", { ascending: false })
         .limit(100);
 
       if (sbError) {
