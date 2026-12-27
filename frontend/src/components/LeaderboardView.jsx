@@ -19,13 +19,35 @@ import {
   Zap,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured, supabaseUrl } from "../services/supabaseClient";
+import { useAuth } from "../context/AuthContext";
 
 const ADMIN_WALLET = "0xd0f32e59f966e56e57b3d919b82a0b4a9a8Bb081".toLowerCase();
+
+/**
+ * Genera un identificador público anónimo corto para usuarios Web2 (sin wallet)
+ * derivado de auth_user_id (formato bm-xxxx...xxxx), sin exponer nombres ni emails de Google.
+ */
+function formatAnonymousWeb2Id(row) {
+  const raw = String(row?.auth_user_id || row?.id || "").replace(/-/g, "").toLowerCase();
+  if (raw.length >= 8) {
+    return `bm-${raw.slice(0, 4)}...${raw.slice(-4)}`;
+  }
+  return "bm-web2...anon";
+}
+
+function formatLeaderboardIdentity(row) {
+  if (row?.wallet_address) {
+    return `${row.wallet_address.slice(0, 6)}...${row.wallet_address.slice(-4)}`;
+  }
+  return formatAnonymousWeb2Id(row);
+}
 
 export default function LeaderboardView() {
   const { t, i18n } = useTranslation();
   const { address } = useAccount();
+  const { user: googleUser } = useAuth();
   const connectedAddress = address ? address.trim().toLowerCase() : null;
+  const currentAuthUserId = googleUser?.id || null;
 
   const [leaderboardData, setLeaderboardData] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -149,7 +171,7 @@ export default function LeaderboardView() {
           : 0;
         return [
           index + 1,
-          row.wallet_address || `web2:${row.display_name || row.auth_user_id || "no-wallet"}`,
+          row.wallet_address || formatAnonymousWeb2Id(row),
           row.points || 0,
           row.mints_count || 0,
           row.purchases_count || 0,
@@ -301,13 +323,17 @@ export default function LeaderboardView() {
                 </span>
               </div>
               <div className="my-4 space-y-1">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <p className="font-mono text-sm font-bold text-white truncate">
-                    {top3[1].wallet_address
-                      ? `${top3[1].wallet_address.slice(0, 6)}...${top3[1].wallet_address.slice(-4)}`
-                      : top3[1].display_name || "Creator (Web2)"}
+                    {formatLeaderboardIdentity(top3[1])}
                   </p>
-                  {connectedAddress && top3[1].wallet_address && connectedAddress === top3[1].wallet_address.toLowerCase() && (
+                  {!top3[1].wallet_address && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[10px] font-sans font-semibold text-cyan-300">
+                      {t("auth.googleNoWalletBadge")}
+                    </span>
+                  )}
+                  {((connectedAddress && top3[1].wallet_address && connectedAddress === top3[1].wallet_address.toLowerCase()) ||
+                    (currentAuthUserId && top3[1].auth_user_id === currentAuthUserId)) && (
                     <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
                       {t("leaderboard.youBadge", { defaultValue: "Tú" })}
                     </span>
@@ -345,13 +371,17 @@ export default function LeaderboardView() {
                 </span>
               </div>
               <div className="my-5 space-y-1">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <p className="font-mono text-base font-black text-white truncate">
-                    {top3[0].wallet_address
-                      ? `${top3[0].wallet_address.slice(0, 6)}...${top3[0].wallet_address.slice(-4)}`
-                      : top3[0].display_name || "Creator (Web2)"}
+                    {formatLeaderboardIdentity(top3[0])}
                   </p>
-                  {connectedAddress && top3[0].wallet_address && connectedAddress === top3[0].wallet_address.toLowerCase() && (
+                  {!top3[0].wallet_address && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[10px] font-sans font-semibold text-cyan-300">
+                      {t("auth.googleNoWalletBadge")}
+                    </span>
+                  )}
+                  {((connectedAddress && top3[0].wallet_address && connectedAddress === top3[0].wallet_address.toLowerCase()) ||
+                    (currentAuthUserId && top3[0].auth_user_id === currentAuthUserId)) && (
                     <span className="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
                       {t("leaderboard.youBadge", { defaultValue: "Tú" })}
                     </span>
@@ -386,13 +416,17 @@ export default function LeaderboardView() {
                 </span>
               </div>
               <div className="my-4 space-y-1">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <p className="font-mono text-sm font-bold text-white truncate">
-                    {top3[2].wallet_address
-                      ? `${top3[2].wallet_address.slice(0, 6)}...${top3[2].wallet_address.slice(-4)}`
-                      : top3[2].display_name || "Creator (Web2)"}
+                    {formatLeaderboardIdentity(top3[2])}
                   </p>
-                  {connectedAddress && top3[2].wallet_address && connectedAddress === top3[2].wallet_address.toLowerCase() && (
+                  {!top3[2].wallet_address && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[10px] font-sans font-semibold text-cyan-300">
+                      {t("auth.googleNoWalletBadge")}
+                    </span>
+                  )}
+                  {((connectedAddress && top3[2].wallet_address && connectedAddress === top3[2].wallet_address.toLowerCase()) ||
+                    (currentAuthUserId && top3[2].auth_user_id === currentAuthUserId)) && (
                     <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-300 font-bold">
                       {t("leaderboard.youBadge", { defaultValue: "Tú" })}
                     </span>
@@ -523,9 +557,11 @@ export default function LeaderboardView() {
               </thead>
               <tbody className="divide-y divide-gray-800/60 text-xs">
                 {leaderboardData.map((row, index) => {
-                  const isUser =
-                    connectedAddress &&
-                    row.wallet_address?.toLowerCase() === connectedAddress;
+                  const isUser = Boolean(
+                    (connectedAddress &&
+                      row.wallet_address?.toLowerCase() === connectedAddress) ||
+                      (currentAuthUserId && row.auth_user_id === currentAuthUserId)
+                  );
                   const questsCount = Array.isArray(row.completed_quests)
                     ? row.completed_quests.length
                     : 0;
@@ -558,13 +594,11 @@ export default function LeaderboardView() {
                         )}
                       </td>
 
-                      {/* Wallet / Cuenta híbrida */}
+                      {/* Wallet / Cuenta híbrida (anónima para Web2) */}
                       <td className="py-3.5 px-4 font-mono">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-gray-200">
-                            {row.wallet_address
-                              ? `${row.wallet_address.slice(0, 6)}...${row.wallet_address.slice(-4)}`
-                              : row.display_name || "Creator (Web2)"}
+                          <span className="font-semibold text-gray-200 font-mono">
+                            {formatLeaderboardIdentity(row)}
                           </span>
 
                           {row.wallet_address ? (
