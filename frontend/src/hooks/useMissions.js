@@ -346,9 +346,17 @@ export function useMissions({
   const [verifyingMissionId, setVerifyingMissionId] = useState(null);
 
   const targetWallet = (walletAddress || connectedAccount || "").trim().toLowerCase();
+  const normalizedConnectedWallet = (connectedAccount || "").trim().toLowerCase();
+  const isProfileOwnerConnected = Boolean(
+    isConnected &&
+      normalizedConnectedWallet &&
+      targetWallet &&
+      normalizedConnectedWallet === targetWallet
+  );
   const authUserId =
     !targetWallet && isGoogleAuthenticated && googleUser?.id ? googleUser.id : "";
   const storageScopeId = targetWallet || (authUserId ? `auth_${authUserId}` : "");
+  const sessionTriggeredQuestsRef = useRef(new Set());
   const prevConnectedRef = useRef({
     wallet: connectedAccount ? connectedAccount.toLowerCase() : "",
     isConnected: Boolean(isConnected),
@@ -375,6 +383,20 @@ export function useMissions({
   // Estado del perfil oficial sincronizado desde Supabase public.leaderboard
   const [serverData, setServerData] = useState(null);
   const [isLoadingServerData, setIsLoadingServerData] = useState(false);
+
+  const isServerDataLoadedForTarget = Boolean(
+    targetWallet &&
+      !isLoadingServerData &&
+      serverData &&
+      serverData.walletAddress === targetWallet
+  );
+
+  const serverCompletedQuestIds = useMemo(() => {
+    const list = Array.isArray(serverData?.completedQuests)
+      ? serverData.completedQuests
+      : [];
+    return new Set(list.map(String));
+  }, [serverData]);
 
   // Métricas reactivas de progreso
   const [inspectedCount, setInspectedCount] = useState(() =>
@@ -633,8 +655,34 @@ export function useMissions({
   // Helper interno para marcar una misión como completada (definido antes de los useEffect que lo consumen)
   const completeMission = useCallback(
     (id, customToast = null, options = {}) => {
-      const activeWallet = targetWallet || connectedAccount;
+      const activeWallet = targetWallet || normalizedConnectedWallet;
       const scopeId = storageScopeId || activeWallet;
+      const questIdStr = String(id);
+
+      // Si es una verificación automática de perfil Web3, exigir wallet dueña conectada + serverData cargado + sesión firmada + no repetida
+      if (activeWallet && options?.background) {
+        if (!isProfileOwnerConnected || !isServerDataLoadedForTarget) {
+          return;
+        }
+        if (!options?.isDaily && serverCompletedQuestIds.has(questIdStr)) {
+          return;
+        }
+        // Sin firma de sesión EIP-191 en caché, el sync en segundo plano se omitiría: evitar marcar localmente o disparar toasts falsos en cada carga
+        if (!hasCachedQuestSessionAuth(activeWallet)) {
+          return;
+        }
+        const dedupKey = `${activeWallet}:${questIdStr}`;
+        if (sessionTriggeredQuestsRef.current.has(dedupKey)) {
+          return;
+        }
+        sessionTriggeredQuestsRef.current.add(dedupKey);
+      } else if (activeWallet && !options?.isDaily) {
+        // Incluso en clicks manuales, evitar re-disparar sync/toast si ya figura completada en Supabase para esta wallet
+        if (isServerDataLoadedForTarget && serverCompletedQuestIds.has(questIdStr)) {
+          return;
+        }
+      }
+
       setMissions((prev) => {
         const target = prev.find((m) => m.id === id);
         if (!target || target.isCompleted) return prev;
@@ -782,7 +830,19 @@ export function useMissions({
         return updated;
       });
     },
-    [targetWallet, connectedAccount, authUserId, storageScopeId, refreshHybridProfile, syncQuestsBatchWithSupabase, creatorModels, serverData]
+    [
+      targetWallet,
+      normalizedConnectedWallet,
+      isProfileOwnerConnected,
+      isServerDataLoadedForTarget,
+      serverCompletedQuestIds,
+      authUserId,
+      storageScopeId,
+      refreshHybridProfile,
+      syncQuestsBatchWithSupabase,
+      creatorModels,
+      serverData,
+    ]
   );
 
   // 2. Al cambiar la wallet conectada o el objetivo, recargar el progreso local (solo lectura, sin disparar firma EIP-191)
@@ -816,10 +876,10 @@ export function useMissions({
     window.addEventListener("blockmaker_download_recorded", handleDownloadEvent);
     window.addEventListener("blockmaker_favorites_updated", handleFavoritesUpdated);
 
-    // Auto-verificar si ya tiene 5 modelos guardados al cargar
-    if (activeWallet) {
+    // Auto-verificar si ya tiene 5 modelos guardados al cargar (solo si la wallet dueña está conectada y serverData cargó)
+    if (isProfileOwnerConnected && isServerDataLoadedForTarget && !serverCompletedQuestIds.has("14")) {
       try {
-        const raw = localStorage.getItem(`blockmaker_saved_models_${activeWallet.toLowerCase()}`);
+        const raw = localStorage.getItem(`blockmaker_saved_models_${targetWallet}`);
         const savedList = raw ? JSON.parse(raw) : [];
         if (Array.isArray(savedList) && savedList.length >= 5) {
           const favMission = missions.find((m) => m.id === 14);
@@ -837,7 +897,16 @@ export function useMissions({
       window.removeEventListener("blockmaker_download_recorded", handleDownloadEvent);
       window.removeEventListener("blockmaker_favorites_updated", handleFavoritesUpdated);
     };
-  }, [targetWallet, connectedAccount, creatorModels, completeMission, missions]);
+  }, [
+    targetWallet,
+    connectedAccount,
+    isProfileOwnerConnected,
+    isServerDataLoadedForTarget,
+    serverCompletedQuestIds,
+    creatorModels,
+    completeMission,
+    missions,
+  ]);
 
   // 4. Guardar automáticamente en localStorage cuando cambia el estado de missions
   useEffect(() => {
@@ -851,7 +920,12 @@ export function useMissions({
   }, [missions, storageScopeId, connectedAccount]);
 
   // 5. Auto-verificación de Minteo: Si creatorModels.length > 0, completa la misión id: 3
+  // Solo corre cuando la wallet conectada coincide con el perfil, serverData ya cargó y "3" no está en Supabase ni fue disparada en esta sesión.
   useEffect(() => {
+    if (!isProfileOwnerConnected || !isServerDataLoadedForTarget) return;
+    if (serverCompletedQuestIds.has("3")) return;
+    if (sessionTriggeredQuestsRef.current.has(`${targetWallet}:3`)) return;
+
     if (creatorModels && creatorModels.length > 0) {
       const mintMission = missions.find((m) => m.id === 3);
       if (mintMission && !mintMission.isCompleted) {
@@ -860,12 +934,20 @@ export function useMissions({
         });
       }
     }
-  }, [creatorModels, missions, completeMission]);
+  }, [
+    targetWallet,
+    isProfileOwnerConnected,
+    isServerDataLoadedForTarget,
+    serverCompletedQuestIds,
+    creatorModels,
+    missions,
+    completeMission,
+  ]);
 
   // 5.a Activación desacoplada del bono de Referido tras confirmar el Primer Mint
   useEffect(() => {
-    const activeWallet = targetWallet || connectedAccount;
-    if (!activeWallet) return;
+    if (!isProfileOwnerConnected || !isServerDataLoadedForTarget) return;
+    const activeWallet = targetWallet;
 
     try {
       if (localStorage.getItem("blockmaker_ref_used") === "1") return;
@@ -915,9 +997,12 @@ export function useMissions({
   }, [targetWallet, connectedAccount, creatorModels, serverData]);
 
   // 5.b Auto-verificación de Primera Venta On-Chain (Misión 9)
+  // Solo corre cuando la wallet conectada coincide con el perfil, serverData ya cargó y "9" no está en Supabase ni fue disparada en esta sesión.
   useEffect(() => {
-    const activeWallet = targetWallet || connectedAccount;
-    if (!activeWallet || !isValidContractAddress(contractAddress)) return;
+    if (!isProfileOwnerConnected || !isServerDataLoadedForTarget) return;
+    if (!isValidContractAddress(contractAddress)) return;
+    if (serverCompletedQuestIds.has("9")) return;
+    if (sessionTriggeredQuestsRef.current.has(`${targetWallet}:9`)) return;
 
     const mission9 = missions.find((m) => m.id === 9);
     if (!mission9 || mission9.isCompleted) return;
@@ -927,7 +1012,7 @@ export function useMissions({
       checkCreatorOnChainSales(
         publicClient,
         contractAddress,
-        activeWallet,
+        targetWallet,
         creatorModels
       )
         .then((res) => {
@@ -951,7 +1036,9 @@ export function useMissions({
     };
   }, [
     targetWallet,
-    connectedAccount,
+    isProfileOwnerConnected,
+    isServerDataLoadedForTarget,
+    serverCompletedQuestIds,
     contractAddress,
     creatorModels,
     missions,
